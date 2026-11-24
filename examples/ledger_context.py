@@ -136,7 +136,7 @@ def cmd_show(args, ledger, config) -> int:
         print(f"  pins           : {d.pins}")
     c = b.claim
     if c is None or not (c.stack_bid or c.config_bid):
-        print("  claim          : none (the lane measured no claimed context)" if c else "  claim          : none")
+        print("  claim          : none (the branch measured no claimed context)" if c else "  claim          : none")
         return 0
     print(f"  claim          : stack {short(c.stack_bid)} ({c.stack_measured_at}) config {short(c.config_bid)} "
           f"({c.config_measured_at}) fresh={c.fresh} policy={c.policy}")

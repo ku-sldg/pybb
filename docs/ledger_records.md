@@ -62,29 +62,29 @@ hashed and laid out. What the bundle is evidence *of* is its `role` and its
 | `shape` | string or absent | the term constructor that produced the package (plan M, N.5): `measure` (a measurement run, from the split flow, a measurement-only run, or provisioning), `appraise` (any appraisal run), `combined` (the one-run shape); absent on legacy or foreign bundles. Readers use it to pick the session typing a package lays out under |
 | `inputs` | list of InputRef, appraisal only (and a challenged measurement) | the bundles this run took as initial evidence: an appraisal names the one bundle it judged; a challenged measurement names its challenge |
 | `verdict` | Verdict, appraisal only | the reading of this appraisal package |
-| `claim` | ContextClaim or absent | on measurement and appraisal bundles pybb writes: the writer's claim of the stack and configuration the run was made under (plan P.3), measured into the run's claim lane (P.2). Absent on stack and config bundles and on bundles from other writers |
+| `claim` | ContextClaim or absent | on measurement and appraisal bundles pybb writes: the writer's claim of the stack and configuration the run was made under (plan P.3), measured into the run's claim branch (P.2). Absent on stack and config bundles and on bundles from other writers |
 | `golden_provenance` | list of GoldenProvenance, appraisal only | where the goldens the CVM compared against came from (plan P.11); required and non-empty on every appraisal. There are no kinds of appraisal: live, first-later and audit are positions in the chain `judged_by/<bid>/…` (same transaction as the input; no earlier appraisal; a later one or an input that is itself an appraisal, stack or config), and a policy is its `session_sha256` |
 | `provision` | ProvisionInfo, provision only | goldens timestamp and target count |
 | `stack` | StackInfo, stack only | `plc` (the Copland place the CVM ran as), `executables` (CVM, summarizer and ASP executables measured), `fingerprint` (the package's `H_bin` slot: the CVM's `hashevidence` over the binaries' and key's digests in term order, base64) and `invocation` (the `stack:invocation` slot, the digest of `cvm_config.json`). Slot copies, never computed by pybb (plan P.1) |
 | `config` | ConfigInfo, config only | `constructors` (the term constructors whose inputs were measured), `files` (`[{targ_id, blob}]`: each materialized input archived as a content-addressed `json` blob, so a reader can fetch the exact session a package laid out under) and `fingerprint` (the package's `H_cfg` slot) |
 | `state`, `challenge` | challenge only | section G lifecycle (`issued`, `bound`, `consumed`, `expired`) and the challenge's metadata; the only key the appraiser ever writes twice |
 
-**The claim lane** (plan P.2). Every run term pybb builds carries, as its
-left-most branch (`bseq right_path`, so the lane gets empty evidence and
+**The claim branch** (plan P.2). Every run term pybb builds carries, as its
+left-most branch (`bseq right_path`, so the branch gets empty evidence and
 never retains a copy of an appraised package), `hashfile` over five files
 the run wrote just before it ran: its canonical `term.json` (a fixed point:
 the term names the file as a target), `session.json`, `manifest.json`,
 `cvm_config.json` (the CVM invocation) and `claim.json` (the claim). RawEv
 is `[sig, nonce, claim:term, claim:session, claim:manifest,
 claim:invocation, claim:claim, …as before]`; readers step over the five-slot
-prefix by its `claim:` target ids. The lane's `claim:term` digest and a
+prefix by its `claim:` target ids. The branch's `claim:term` digest and a
 config bundle's `input:<constructor>:term` digest are `hashfile` outputs over
 the same bytes, so a run is tied to its measured configuration by CVM
-digests, not by a pointer. In a live appraisal the measurement's lane is
+digests, not by a pointer. In a live appraisal the measurement's branch is
 judged against the files pybb wrote (`golden_provenance` names the
 measurement bundle, in the same batch); in a later appraisal the stored
-package's lane is judged against the config bundle the claim names (term,
-session, manifest) and the run's archived lane files (invocation, claim).
+package's branch is judged against the config bundle the claim names (term,
+session, manifest) and the run's archived branch files (invocation, claim).
 
 Validation: `bid == sha256(nonce bytes)`; an appraisal has `inputs` and a
 `verdict` and a non-empty `golden_provenance`, no other role carries any of them; a challenged
@@ -174,7 +174,7 @@ envelope. Configurations are not blessed.
 |---|---|---|
 | `stack_bid` | hex | the approved stack bundle |
 | `targets` | list of string | its `stack:*` target ids |
-| `goldens` | map target id → base64 | the measured values read off the stack bundle's signed package (identification, no judgment): the expectations a later stack audit injects for `goldenbytes_appr` — the digests beneath `H_bin` and the settings lane (`stack:term`, `stack:session`, `stack:manifest`, `stack:invocation`) |
+| `goldens` | map target id → base64 | the measured values read off the stack bundle's signed package (identification, no judgment): the expectations a later stack audit injects for `goldenbytes_appr` — the digests beneath `H_bin` and the settings branch (`stack:term`, `stack:session`, `stack:manifest`, `stack:invocation`) |
 | `fingerprint` | base64 | the blessed package's `H_bin` slot; a stack audit injects it as the golden of the inner `hashevidence` event, so the CVM returns one fingerprint verdict beside the per-target ones |
 | `note` | string | operator note (`--note`) |
 
@@ -259,7 +259,7 @@ their verdicts under one `session_sha256`, not a recorded field.
 
 **ContextClaim** — the writer's claim of its context (plan P.3). A
 statement, not evidence: the CVM binds it to the run by hashing `claim.json`
-in the lane; the bundles it names hold the evidence.
+in the branch; the bundles it names hold the evidence.
 
 | field | type | description |
 |---|---|---|
@@ -267,7 +267,7 @@ in the lane; the bundles it names hold the evidence.
 | `config_bid`, `config_fingerprint`, `config_measured_at` | hex, base64, RFC 3339 | likewise for this protocol's configuration (`H_cfg`) |
 | `fresh` | `none`, `stack`, `config`, `both` | what the refresh policy or the run's own demand re-measured right before this run (plan P.4) |
 | `policy` | string | the refresh policy in force: `manual`, `every_episode`, `every_run`, `max_age:<seconds>` |
-| `files` | list of `{targ_id, blob}` | the five lane files archived as content-addressed `json` blobs (`claim:term` … `claim:claim`), the goldens a later appraisal injects for the lane |
+| `files` | list of `{targ_id, blob}` | the five branch files archived as content-addressed `json` blobs (`claim:term` … `claim:claim`), the goldens a later appraisal injects for the branch |
 
 `ledger_context.verify_claim` is a reader's report on a claim: the named
 bundles exist, are of the right role, by the same writer, recorded before
@@ -302,7 +302,7 @@ name, never a hash; tool identity is the `tooling` reference).
 h_term, h_session, h_manifest, h_invocation]`: the binaries and key under a
 `hashevidence` typed EXTEND (its output `H_bin` is sha256 over the digests
 in term order, which is the sorted target-id order of the generated chain),
-and beside it a settings lane hashing the run's own term (a fixed point:
+and beside it a settings branch hashing the run's own term (a fixed point:
 the term file names itself as a target), session, manifest and
 `cvm_config.json`. Identical binaries anywhere give the same `H_bin`; the
 settings digests carry paths and differ per installation.
@@ -311,7 +311,7 @@ settings digests carry paths and differ per installation.
 `{targ_id, blob: BlobRef}`; `encoding: json`, the blob hash is the file's
 sha256, which is also what the `hashfile` target measured), `fingerprint`
 (`H_cfg`, the same construction over the eighteen input digests), `settings`
-(the settings-lane slots `config:term`, `config:session`, `config:manifest`,
+(the settings-branch slots `config:term`, `config:session`, `config:manifest`,
 `config:invocation`, so a config audit can inject them as goldens).
 
 **ProvisionInfo**: `golden_ts` (the goldens' timestamp), `targets` (number of

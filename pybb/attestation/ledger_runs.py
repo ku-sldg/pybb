@@ -91,22 +91,22 @@ LEDGER_ASP_TYPES: Dict[str, dict] = {
     "nonce_appr": {"FWD": {"FWD": "REPLACE", "_BODY": 1}, "ATTRS": []},
     "hashevidence": {"FWD": {"FWD": "REPLACE", "_BODY": 1}, "ATTRS": []},
     "magic_appr": {"FWD": {"FWD": "REPLACE", "_BODY": 1}, "ATTRS": []},
-    # the claim lane (plan P.2) hashes five files in every run term
+    # the claim branch (plan P.2) hashes five files in every run term
     "hashfile": {"FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "NONE"}, "ATTRS": []},
     "goldenbytes_appr": {"FWD": {"FWD": "REPLACE", "_BODY": 1}, "ATTRS": []},
 }
 LEDGER_ASP_COMPS: Dict[str, str] = {NONCE_ASP: "nonce_appr", "hashevidence": "goldenbytes_appr",
                                     "hashfile": "goldenbytes_appr"}
 
-# the measured claim lane (plan P.2): the run's own inputs, the CVM invocation
+# the measured claim branch (plan P.2): the run's own inputs, the CVM invocation
 # and the writer's claim, hashed by the CVM as the left-most branch of the term
-LANE = (("term", "term.json"), ("session", "session.json"), ("manifest", "manifest.json"),
+BRANCH = (("term", "term.json"), ("session", "session.json"), ("manifest", "manifest.json"),
         ("invocation", "cvm_config.json"), ("claim", "claim.json"))
-LANE_PREFIX = "claim:"
+BRANCH_PREFIX = "claim:"
 
 
-def lane_targ(name: str) -> str:
-    return f"{LANE_PREFIX}{name}"
+def branch_targ(name: str) -> str:
+    return f"{BRANCH_PREFIX}{name}"
 
 
 def hashfile_targets(files: Dict[str, Any], metadata: str) -> Dict[str, dict]:
@@ -117,24 +117,24 @@ def hashfile_targets(files: Dict[str, Any], metadata: str) -> Dict[str, dict]:
             for targ, path in files.items()}
 
 
-def lane_files(config: LedgerConfig, protocol_id: str, constructor: str) -> Dict[str, Path]:
-    """Target id -> path of a run's lane files, stable per protocol and
+def branch_files(config: LedgerConfig, protocol_id: str, constructor: str) -> Dict[str, Path]:
+    """Target id -> path of a run's branch files, stable per protocol and
     constructor (so the term's args do not churn and a config bundle can
     measure the term that names them)."""
     root = Path(os.path.expanduser(config.state_dir)) / config.context.dir / "runs" / protocol_id / constructor
-    return {lane_targ(name): root / fname for name, fname in LANE}
+    return {branch_targ(name): root / fname for name, fname in BRANCH}
 
 
-def lane_term(files: Dict[str, Path]) -> dict:
-    """The lane's `hashfile` chain with its args injected, in LANE order."""
-    targets = hashfile_targets(files, "claim::lane")
+def branch_term(files: Dict[str, Path]) -> dict:
+    """The branch's `hashfile` chain with its args injected, in BRANCH order."""
+    targets = hashfile_targets(files, "claim::branch")
     from .tools import _hashfile_chain
 
     return normalize_term(inject_asp_args(_hashfile_chain(targets), {"hashfile": targets}))
 
 
-def is_lane_span(sp: Any) -> bool:
-    return sp.asp == "hashfile" and (sp.asp_targid or "").startswith(LANE_PREFIX)
+def is_branch_span(sp: Any) -> bool:
+    return sp.asp == "hashfile" and (sp.asp_targid or "").startswith(BRANCH_PREFIX)
 LEDGER_ASPS = sorted(LEDGER_ASP_TYPES)
 
 _SIG = {"TERM_CONSTRUCTOR": "asp", "TERM_BODY": {"ASP_CONSTRUCTOR": "SIG"}}
@@ -182,17 +182,17 @@ def ledger_protocol(protocol: Any) -> Any:
     })
 
 
-def _with_lane(lane: Optional[dict], body: dict) -> dict:
-    """`bseq right_path LANE body` (plan P.2): the lane gets empty evidence,
-    `body` the incoming evidence, so an appraisal's lane never retains a copy
+def _with_branch(branch: Optional[dict], body: dict) -> dict:
+    """`bseq right_path BRANCH body` (plan P.2): the branch gets empty evidence,
+    `body` the incoming evidence, so an appraisal's branch never retains a copy
     of the package it appraises."""
-    return _bseq("right_path", lane, body) if lane is not None else body
+    return _bseq("right_path", branch, body) if branch is not None else body
 
 
-def measurement_term(protocol: Any, lane: Optional[dict] = None) -> dict:
+def measurement_term(protocol: Any, branch: Optional[dict] = None) -> dict:
     """
-    `lseq (bseq left_path (asp generate_nonce) (bseq right_path LANE M)) SIG`
-    (plan B.1, lane per P.2; without a lane the inner split is just `M`).
+    `lseq (bseq left_path (asp generate_nonce) (bseq right_path BRANCH M)) SIG`
+    (plan B.1, branch per P.2; without a branch the inner split is just `M`).
 
     `M` is the protocol's term with APPR stripped and SIG detached
     (provision's strip-APPR-keep-SIG transform yields `lseq M SIG`). A
@@ -205,14 +205,14 @@ def measurement_term(protocol: Any, lane: Optional[dict] = None) -> dict:
     nonce = _asp(NONCE_ASP, dict(NONCE_ARGS))
     if (stripped.get("TERM_CONSTRUCTOR") == "lseq" and len(stripped["TERM_BODY"]) == 2
             and stripped["TERM_BODY"][1] == _SIG):
-        return _lseq(_bseq("left_path", nonce, _with_lane(lane, stripped["TERM_BODY"][0])), _SIG)
-    return _bseq("left_path", nonce, _with_lane(lane, stripped))
+        return _lseq(_bseq("left_path", nonce, _with_branch(branch, stripped["TERM_BODY"][0])), _SIG)
+    return _bseq("left_path", nonce, _with_branch(branch, stripped))
 
 
-def appraisal_term(lane: Optional[dict] = None) -> dict:
-    """`lseq (bseq right_path LANE (bseq both_paths (asp hashevidence) APPR)) (lseq (asp generate_nonce) SIG)`
-    (plan B.6, lane per P.2)."""
-    return _lseq(_with_lane(lane, _bseq("both_paths", _asp("hashevidence", {}), _APPR)),
+def appraisal_term(branch: Optional[dict] = None) -> dict:
+    """`lseq (bseq right_path BRANCH (bseq both_paths (asp hashevidence) APPR)) (lseq (asp generate_nonce) SIG)`
+    (plan B.6, branch per P.2)."""
+    return _lseq(_with_branch(branch, _bseq("both_paths", _asp("hashevidence", {}), _APPR)),
                  _lseq(_asp(NONCE_ASP, dict(APPRAISER_NONCE_ARGS)), _SIG))
 
 
@@ -222,7 +222,7 @@ HASHEVIDENCE_KEEP = {"FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "ALL"}, "AT
 
 def combined_session(session: dict) -> dict:
     """The ledger session with `hashevidence` typed EXTEND (plan M.2): its
-    output is prepended to its input, so the hash lane keeps the signed
+    output is prepended to its input, so the hash branch keeps the signed
     measurement P behind the hash. Used for `combined` runs and for reading
     (and auditing) the packages they produced — one FWD per ASP id per
     session, so an audit run over a combined package retains its input too
@@ -232,18 +232,18 @@ def combined_session(session: dict) -> dict:
     return s
 
 
-def combined_term(protocol: Any, lane: Optional[dict] = None) -> dict:
+def combined_term(protocol: Any, branch: Optional[dict] = None) -> dict:
     """
-    One run, both artifacts (plan M.2; lane per P.2 as `bseq right_path LANE`
+    One run, both artifacts (plan M.2; branch per P.2 as `bseq right_path BRANCH`
     around the inner split):
 
         lseq M (lseq (bseq both_paths (lseq (lseq (asp generate_nonce) SIG) (asp hashevidence))
                                       APPR)
                      (lseq (asp generate_nonce) SIG))
 
-    `M`'s evidence goes to both lanes: the signing lane draws the measurement
+    `M`'s evidence goes to both branches: the signing branch draws the measurement
     nonce, signs (P), then `hashevidence` (EXTEND) prepends H = sha256(P) and
-    keeps P; the APPR lane judges `M`'s evidence only, so no companion for
+    keeps P; the APPR branch judges `M`'s evidence only, so no companion for
     `sig` or `generate_nonce` runs live. Then the appraiser nonce and the
     outer SIG. `M` is the protocol's term with APPR stripped and SIG detached.
     """
@@ -253,14 +253,14 @@ def combined_term(protocol: Any, lane: Optional[dict] = None) -> dict:
     if (stripped.get("TERM_CONSTRUCTOR") == "lseq" and len(stripped["TERM_BODY"]) == 2
             and stripped["TERM_BODY"][1] == _SIG):
         stripped = stripped["TERM_BODY"][0]
-    sign_lane = _lseq(_lseq(_asp(NONCE_ASP, dict(NONCE_ARGS)), _SIG), _asp("hashevidence", {}))
-    return _lseq(stripped, _lseq(_with_lane(lane, _bseq("both_paths", sign_lane, _APPR)),
+    sign_branch = _lseq(_lseq(_asp(NONCE_ASP, dict(NONCE_ARGS)), _SIG), _asp("hashevidence", {}))
+    return _lseq(stripped, _lseq(_with_branch(branch, _bseq("both_paths", sign_branch, _APPR)),
                                  _lseq(_asp(NONCE_ASP, dict(APPRAISER_NONCE_ARGS)), _SIG)))
 
 
-def combined_request(protocol: Any, lane: Optional[dict] = None) -> dict:
+def combined_request(protocol: Any, branch: Optional[dict] = None) -> dict:
     """The one request of a `combined` run; `protocol` must carry `combined_session`."""
-    return _request(protocol, combined_term(protocol, lane), empty_evidence())
+    return _request(protocol, combined_term(protocol, branch), empty_evidence())
 
 
 def shaped_protocol(protocol: Any, shape: str) -> Any:
@@ -286,14 +286,14 @@ def _request(protocol: Any, term: dict, evidence: list) -> dict:
             "TERM": term, "EVIDENCE": evidence, "ATTESTATION_SESSION": protocol.session}
 
 
-def measurement_request(protocol: Any, lane: Optional[dict] = None) -> dict:
+def measurement_request(protocol: Any, branch: Optional[dict] = None) -> dict:
     """Run-1 request; `protocol` must already be `ledger_protocol(...)`."""
-    return _request(protocol, measurement_term(protocol, lane), empty_evidence())
+    return _request(protocol, measurement_term(protocol, branch), empty_evidence())
 
 
-def appraisal_request(protocol: Any, raw_payload: list, lane: Optional[dict] = None) -> dict:
+def appraisal_request(protocol: Any, raw_payload: list, branch: Optional[dict] = None) -> dict:
     """Run-2 request over the raw package; `protocol` must be `ledger_protocol(...)`."""
-    return _request(protocol, appraisal_term(lane), raw_payload)
+    return _request(protocol, appraisal_term(branch), raw_payload)
 
 
 # ── the writer's cache and claim (plan P.3) ──────────────────────────────────
@@ -318,7 +318,7 @@ def load_cache(config: LedgerConfig) -> dict:
 
 
 def build_claim(config: LedgerConfig, protocol_id: str, fresh: str = "none") -> Optional[dict]:
-    """The claim a run makes (plan P.3), as the dict written to the lane's
+    """The claim a run makes (plan P.3), as the dict written to the branch's
     `claim.json`: the cache restricted to this protocol, plus what this run
     re-measured and the policy in force. None when the writer has measured
     nothing yet (the run then makes no claim)."""
@@ -352,26 +352,26 @@ def _cvm_config_dump(cvm_config: Any) -> dict:
 def prepare_run(config: LedgerConfig, client: Any, lp: Any, protocol_id: str, constructor: str,
                 make_request: Callable[[dict], dict], fresh: str = "none"
                 ) -> Tuple[dict, Dict[str, Path], Optional[dict]]:
-    """Write a run's lane files (plan P.2) and build its request with the
-    lane: `cvm_config.json` and `claim.json` first (independent of the
+    """Write a run's branch files (plan P.2) and build its request with the
+    branch: `cvm_config.json` and `claim.json` first (independent of the
     term), then the request, then `term.json`/`session.json`/`manifest.json`
     as the canonical bytes of exactly what the CVM is handed — the term file
-    is a fixed point, it names itself as a target. Returns (request, lane
+    is a fixed point, it names itself as a target. Returns (request, branch
     files, claim dict or None)."""
-    files = lane_files(config, protocol_id, constructor)
+    files = branch_files(config, protocol_id, constructor)
     next(iter(files.values())).parent.mkdir(parents=True, exist_ok=True)
     claim = build_claim(config, protocol_id, fresh)
-    files[lane_targ("invocation")].write_bytes(canonical_json(_cvm_config_dump(getattr(client, "config", None))))
-    files[lane_targ("claim")].write_bytes(canonical_json(claim if claim is not None else {}))
-    req = make_request(lane_term(files))
-    files[lane_targ("term")].write_bytes(canonical_json(req["TERM"]))
-    files[lane_targ("session")].write_bytes(canonical_json(req["ATTESTATION_SESSION"]))
-    files[lane_targ("manifest")].write_bytes(canonical_json(lp.manifest))
+    files[branch_targ("invocation")].write_bytes(canonical_json(_cvm_config_dump(getattr(client, "config", None))))
+    files[branch_targ("claim")].write_bytes(canonical_json(claim if claim is not None else {}))
+    req = make_request(branch_term(files))
+    files[branch_targ("term")].write_bytes(canonical_json(req["TERM"]))
+    files[branch_targ("session")].write_bytes(canonical_json(req["ATTESTATION_SESSION"]))
+    files[branch_targ("manifest")].write_bytes(canonical_json(lp.manifest))
     return req, files, claim
 
 
-def lane_goldens(files: Dict[str, Path]) -> Dict[str, str]:
-    """Expectations for the lane's five `hashfile` events: the digests of the
+def branch_goldens(files: Dict[str, Path]) -> Dict[str, str]:
+    """Expectations for the branch's five `hashfile` events: the digests of the
     files pybb wrote (base64 of the raw sha256, what `hashfile` outputs). pybb
     supplies the expectation that the files the CVM measured are the files
     it archives; the CVM compares (plan B.9 rule 2, P.5)."""
@@ -380,11 +380,11 @@ def lane_goldens(files: Dict[str, Path]) -> Dict[str, str]:
 
 
 def claim_record(claim: Optional[dict], files: Dict[str, Path], config: LedgerConfig) -> Optional[ContextClaim]:
-    """The `claim` member of a run bundle (plan P.3) from the lane's claim
+    """The `claim` member of a run bundle (plan P.3) from the branch's claim
     dict and files, the files archived as content-addressed blobs. A run
-    whose writer has measured nothing yet still measured its lane: its claim
+    whose writer has measured nothing yet still measured its branch: its claim
     names no stack or config (empty bids) but keeps the files, so later
-    appraisals can judge the lane."""
+    appraisals can judge the branch."""
     root = context_root(config)
     stores = remote_stores(config)
     archived: List[ConfigFile] = []
@@ -402,18 +402,18 @@ def claim_record(claim: Optional[dict], files: Dict[str, Path], config: LedgerCo
                         policy=claim["policy"], files=archived)
 
 
-def has_lane(payload: list, session: dict) -> bool:
+def has_branch(payload: list, session: dict) -> bool:
     try:
-        return any(is_lane_span(s) and not s.companion and not s.input for s in slot_layout(payload[1], session))
+        return any(is_branch_span(s) and not s.companion and not s.input for s in slot_layout(payload[1], session))
     except EvidenceLayoutError:
         return False
 
 
-def stored_lane_goldens(ledger: Ledger, target: BundleRecord) -> Tuple[Dict[str, str], List[GoldenProvenance]]:
-    """Goldens for the lane inside a STORED package (plan P.5): term, session
+def stored_branch_goldens(ledger: Ledger, target: BundleRecord) -> Tuple[Dict[str, str], List[GoldenProvenance]]:
+    """Goldens for the branch inside a STORED package (plan P.5): term, session
     and manifest from the config bundle the claim names (the CVM-measured
     configuration — that comparison is the run→config link), the invocation
-    and the claim file from the run's own archived lane files; everything
+    and the claim file from the run's own archived branch files; everything
     from the run's files when no config bundle is named or matches."""
     if target.claim is None:
         return {}, []
@@ -432,7 +432,7 @@ def stored_lane_goldens(ledger: Ledger, target: BundleRecord) -> Tuple[Dict[str,
             mine = {"term": target.term_sha256, "session": target.session_sha256, "manifest": target.manifest_sha256}
             for c in sorted({t.split(":")[1] for t in files}):
                 if all(files.get(f"input:{c}:{n}") == mine[n] for n in mine):
-                    from_cfg = {lane_targ(n): base64.b64encode(bytes.fromhex(files[f"input:{c}:{n}"])).decode()
+                    from_cfg = {branch_targ(n): base64.b64encode(bytes.fromhex(files[f"input:{c}:{n}"])).decode()
                                 for n in mine}
                     goldens.update(from_cfg)
                     prov = [GoldenProvenance(source="bundle", ref=f"bundle/{cfg.key_id}", targets=sorted(from_cfg)),
@@ -453,18 +453,18 @@ def appraisal_branch(appraisal_payload: list, session: dict) -> dict:
     generate_nonce, split_evt(asp_evt(hashevidence, …), APPR_OUT))).
     Located by slot layout — structural reading only (plan B.9).
     """
-    left, right, offset = hash_lane(appraisal_payload, session)
+    left, right, offset = hash_branch(appraisal_payload, session)
     raw = appraisal_payload[0].get("RawEv", [])
     return {"TYPE": "RESPONSE", "ACTION": "RUN", "SUCCESS": True,
             "PAYLOAD": [{"RawEv": raw[offset:]}, right]}
 
 
-def hash_lane(appraisal_payload: list, session: dict) -> Tuple[dict, dict, int]:
+def hash_branch(appraisal_payload: list, session: dict) -> Tuple[dict, dict, int]:
     """
     Locate the `bseq both_paths (… hashevidence) APPR` split beneath the
     signature and nonce events of an appraisal package: returns the
-    hashevidence lane's type, the APPR lane's type, and the RawEv offset at
-    which the APPR lane starts. Under a REPLACE `hashevidence` the lane is
+    hashevidence branch's type, the APPR branch's type, and the RawEv offset at
+    which the APPR branch starts. Under a REPLACE `hashevidence` the branch is
     one slot; under EXTEND (`combined`, plan M.2) it is the hash followed by
     the retained input, so the offset skips that input too — its size comes
     from laying out the type beneath the `hashevidence` node.
@@ -480,17 +480,17 @@ def hash_lane(appraisal_payload: list, session: dict) -> Tuple[dict, dict, int]:
     if not (isinstance(node, dict) and node.get("EvidenceT_CONSTRUCTOR") == "split_evt"):
         raise EvidenceLayoutError("appraisal package: no split beneath the signature and nonce events")
     left, right = node["EvidenceT_BODY"]
-    if _is_lane_type(left):  # the claim lane is the left-most branch (plan P.2): step over it
+    if _is_branch_type(left):  # the claim branch is the left-most branch (plan P.2): step over it
         node = right
         if not (isinstance(node, dict) and node.get("EvidenceT_CONSTRUCTOR") == "split_evt"):
-            raise EvidenceLayoutError("appraisal package: no split beneath the claim lane")
+            raise EvidenceLayoutError("appraisal package: no split beneath the claim branch")
         left, right = node["EvidenceT_BODY"]
     hev = left
     while isinstance(hev, dict) and hev.get("EvidenceT_CONSTRUCTOR") == "asp_evt" \
             and hev["EvidenceT_BODY"][1].get("ASP_ID") != "hashevidence":
         hev = hev["EvidenceT_BODY"][2]
     if not (isinstance(hev, dict) and hev.get("EvidenceT_CONSTRUCTOR") == "asp_evt"):
-        raise EvidenceLayoutError("appraisal package: left lane carries no hashevidence binding")
+        raise EvidenceLayoutError("appraisal package: left branch carries no hashevidence binding")
     fwd = ((session.get("Session_Context", {}).get("ASP_Types", {}).get("hashevidence") or {})
            .get("FWD") or {}).get("FWD")
     offset = hs[0].start + hs[0].count
@@ -499,7 +499,7 @@ def hash_lane(appraisal_payload: list, session: dict) -> Tuple[dict, dict, int]:
     return left, right, offset
 
 
-def _is_lane_type(et: Any) -> bool:
+def _is_branch_type(et: Any) -> bool:
     """An evidence type made only of `hashfile` events over `claim:*` targets."""
     ids: List[bool] = []
 
@@ -510,7 +510,7 @@ def _is_lane_type(et: Any) -> bool:
         if c == "asp_evt":
             params = b[1]
             ids.append(params.get("ASP_ID") == "hashfile"
-                       and str((params.get("ASP_ARGS") or {}).get("asp_targid", "")).startswith(LANE_PREFIX))
+                       and str((params.get("ASP_ARGS") or {}).get("asp_targid", "")).startswith(BRANCH_PREFIX))
             walk(b[2])
         elif c == "split_evt":
             walk(b[0]); walk(b[1])
@@ -526,7 +526,7 @@ def lift_measurement(combined_payload: list, session: dict) -> list:
     slots beneath the EXTEND `hashevidence` node, with that node's input
     type — byte for byte what a `measure` run would have returned, except
     that the nonce wraps `M` instead of sitting beside it (plan M.2)."""
-    left, _right, _offset = hash_lane(combined_payload, session)
+    left, _right, _offset = hash_branch(combined_payload, session)
     hev = left
     while hev["EvidenceT_BODY"][1].get("ASP_ID") != "hashevidence":
         hev = hev["EvidenceT_BODY"][2]
@@ -790,12 +790,12 @@ def attest(client: Any, protocol: Any, ledger: Ledger, config: LedgerConfig,
 
 def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerConfig,
                      archive: Optional[ArchiveFn], out: LedgerAttestation, fresh: str = "none") -> LedgerAttestation:
-    """Shape `combined` (plan M.2): one run; P lifted from the hash lane."""
+    """Shape `combined` (plan M.2): one run; P lifted from the hash branch."""
     pid = protocol.protocol_id
     lp = shaped_protocol(protocol, "combined")
 
-    # 1. the one run, with the claim lane (plan P.2); APPR judges M only, so no lane goldens are needed live
-    req, lane, claim = prepare_run(config, client, lp, pid, "combined", lambda l: combined_request(lp, l), fresh)
+    # 1. the one run, with the claim branch (plan P.2); APPR judges M only, so no branch goldens are needed live
+    req, branch_files, claim = prepare_run(config, client, lp, pid, "combined", lambda l: combined_request(lp, l), fresh)
     try:
         resp = _run(client, lp, req)
     except Exception as e:
@@ -827,7 +827,7 @@ def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerC
         out.evidence_ref = archive({"TYPE": "RESPONSE", "ACTION": "RUN", "SUCCESS": True, "PAYLOAD": p_payload},
                                    pid, "response")
 
-    # 3. interpretation: the APPR lane judged M only
+    # 3. interpretation: the APPR branch judged M only
     components = interpret_appraisal(payload, lp)
     if isinstance(components, str):
         out.error = components
@@ -853,7 +853,7 @@ def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerC
         stores = remote_stores(config)
         p_blob = blob_ref(out.evidence_ref, remote_stores=stores)
         p_blob = p_blob.model_copy(update={"derived_from": appr_desc.bid})
-        crec = claim_record(claim, lane, config)
+        crec = claim_record(claim, branch_files, config)
         measurement = build_bundle_record("measurement", lp, p_payload, raw_desc, p_blob, config,
                                           exception_reason=exception_reason, shape="combined", request=req,
                                           claim=crec)
@@ -923,7 +923,7 @@ def measure(client: Any, protocol: Any, ledger: Ledger, config: LedgerConfig,
     pid = protocol.protocol_id
     out = LedgerMeasurement(protocol=pid)
     lp = ledger_protocol(protocol)
-    req, lane, claim = prepare_run(config, client, lp, pid, "measure", lambda l: measurement_request(lp, l), fresh)
+    req, branch_files, claim = prepare_run(config, client, lp, pid, "measure", lambda l: measurement_request(lp, l), fresh)
     payload, desc, out.evidence_ref, err, req = _measure_step(client, lp, pid, archive, request=req)
     if err:
         out.error = err
@@ -938,7 +938,7 @@ def measure(client: Any, protocol: Any, ledger: Ledger, config: LedgerConfig,
         rec = build_bundle_record("measurement", lp, payload, desc,
                                   blob_ref(out.evidence_ref, remote_stores=remote_stores(config)),
                                   config, exception_reason=exception_reason, shape="measure", request=req,
-                                  claim=claim_record(claim, lane, config))
+                                  claim=claim_record(claim, branch_files, config))
         ledger.commit_bundles([rec])
         out.ledger_ref = key_for(rec)
     except DuplicateNonceError as e:
@@ -958,7 +958,7 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
     lp = ledger_protocol(protocol)
 
     # 1. measurement run -> raw signed package; assurance policy (plan B.7)
-    req1, lane1, claim1 = prepare_run(config, client, lp, pid, "measure", lambda l: measurement_request(lp, l), fresh)
+    req1, branch1, claim1 = prepare_run(config, client, lp, pid, "measure", lambda l: measurement_request(lp, l), fresh)
     raw_payload, raw_desc, out.evidence_ref, err, req1 = _measure_step(client, lp, pid, archive, request=req1)
     if err:
         out.error = err
@@ -973,7 +973,7 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
     measurement = build_bundle_record(
         "measurement", lp, raw_payload, raw_desc, blob_ref(out.evidence_ref, remote_stores=stores),
         config, exception_reason=exception_reason, shape="measure", request=req1,
-        claim=claim_record(claim1, lane1, config))
+        claim=claim_record(claim1, branch1, config))
 
     def measurement_only(reason: str) -> LedgerAttestation:
         """Plan N.4: the measurement stands as evidence; the verdict fails."""
@@ -989,11 +989,11 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
                 out.error = f"{reason}; ledger commit failed: {e}"
         return out
 
-    # 2. appraisal run -> signed appraisal package. The raw package's lane events are judged
-    # too (plan P.5): pybb supplies the digests of the lane files it wrote, the CVM compares.
-    lane1_goldens = lane_goldens(lane1) if has_lane(raw_payload, lp.session) else {}
-    evidence = [raw_payload[0], inject_goldens(raw_payload[1], lane1_goldens, only_known=True)] if lane1_goldens else raw_payload
-    req2, lane2, claim2 = prepare_run(config, client, lp, pid, "appraise",
+    # 2. appraisal run -> signed appraisal package. The raw package's branch events are judged
+    # too (plan P.5): pybb supplies the digests of the branch files it wrote, the CVM compares.
+    branch1_goldens = branch_goldens(branch1) if has_branch(raw_payload, lp.session) else {}
+    evidence = [raw_payload[0], inject_goldens(raw_payload[1], branch1_goldens, only_known=True)] if branch1_goldens else raw_payload
+    req2, branch2, claim2 = prepare_run(config, client, lp, pid, "appraise",
                                       lambda l: appraisal_request(lp, evidence, l), fresh)
     try:
         resp2 = _run(client, lp, req2)
@@ -1030,8 +1030,8 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
             config, inputs=[InputRef(bid=raw_desc.bid)],
             verdict=verdict_from(components, interpreter_used(), comp_blob),
             golden_provenance=[GoldenProvenance(source="protocol")] + ([GoldenProvenance(
-                source="bundle", ref=f"bundle/{raw_desc.bid}", targets=sorted(lane1_goldens))] if lane1_goldens else []),
-            shape="appraise", request=req2, claim=claim_record(claim2, lane2, config))
+                source="bundle", ref=f"bundle/{raw_desc.bid}", targets=sorted(branch1_goldens))] if branch1_goldens else []),
+            shape="appraise", request=req2, claim=claim_record(claim2, branch2, config))
         ledger.commit_bundles([measurement, appraisal])
         out.ledger_ref = key_for(appraisal)
     except DuplicateNonceError as e:
@@ -1234,10 +1234,10 @@ def appraise_bundle(client: Any, protocol: Any, ledger: Ledger, config: LedgerCo
         return rep
 
     ap = lp if session_override is None else lp.model_copy(update={"session": ledger_session(session_override)})
-    # the stored package's lane (if any) is judged against the files it archived / the config bundle (plan P.5)
-    lane_g, lane_prov = stored_lane_goldens(ledger, target) if has_lane(payload, ap.session) else ({}, [])
-    evidence = [payload[0], inject_goldens(payload[1], lane_g, only_known=True)] if lane_g else payload
-    req, lane, claim = prepare_run(config, client, ap, protocol.protocol_id,
+    # the stored package's branch (if any) is judged against the files it archived / the config bundle (plan P.5)
+    branch_g, branch_prov = stored_branch_goldens(ledger, target) if has_branch(payload, ap.session) else ({}, [])
+    evidence = [payload[0], inject_goldens(payload[1], branch_g, only_known=True)] if branch_g else payload
+    req, branch_files, claim = prepare_run(config, client, ap, protocol.protocol_id,
                                    "appraise_combined" if keep else "appraise",
                                    lambda l: appraisal_request(ap, evidence, l), fresh)
     try:
@@ -1269,9 +1269,9 @@ def appraise_bundle(client: Any, protocol: Any, ledger: Ledger, config: LedgerCo
     rep.passed = overall_verdict(components)
     rep.signature_ok = _verdict_of(components, "sig_appr")
     rep.nonce_wellformed = _verdict_of(components, "nonce_appr")
-    rep.golden_provenance = [GoldenProvenance(source="protocol"), *lane_prov]  # goldens provisioned into the term
+    rep.golden_provenance = [GoldenProvenance(source="protocol"), *branch_prov]  # goldens provisioned into the term
     _commit_appraisal(ledger, ap, target, appr_payload, appr_desc, components, rep, config,
-                      interpreter_used(), req, claim_record(claim, lane, config))
+                      interpreter_used(), req, claim_record(claim, branch_files, config))
     return rep
 
 
@@ -1427,12 +1427,12 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
         session["Session_Context"]["ASP_Types"]["hashevidence"] = copy.deepcopy(HASHEVIDENCE_KEEP)
     golden_b64 = base64.b64encode(bytes.fromhex(judged.rawev_sha256)).decode()
     et = inject_binding_golden(appr_payload[1], golden_b64)
-    lane_g, lane_prov = stored_lane_goldens(ledger, target) if has_lane(appr_payload, session) else ({}, [])
-    if lane_g:
-        et = inject_goldens(et, lane_g, only_known=True)
+    branch_g, branch_prov = stored_branch_goldens(ledger, target) if has_branch(appr_payload, session) else ({}, [])
+    if branch_g:
+        et = inject_goldens(et, branch_g, only_known=True)
     evidence = [appr_payload[0], et]
     ap = lp.model_copy(update={"session": session, "manifest": audit_manifest(protocol.manifest)})
-    req, lane, claim = prepare_run(config, client, ap, protocol.protocol_id,
+    req, branch_files, claim = prepare_run(config, client, ap, protocol.protocol_id,
                                    "audit_combined" if needs_keep(ledger, target) else "audit",
                                    lambda l: _request(ap, appraisal_term(l), evidence), fresh)
     try:
@@ -1464,10 +1464,10 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
     rep.binding_ok = _verdict_of(components, "goldenbytes_appr")
     rep.passed = overall_verdict(components)
     rep.golden_provenance = [GoldenProvenance(source="bundle", ref=f"bundle/{judged.key_id}", asp="hashevidence"),
-                             *lane_prov]
+                             *branch_prov]
     interp = Interpreter(kind="legacy-walker", tool="pybb.attestation.ledger_runs.components_from_layout")
     _commit_appraisal(ledger, ap, target, audit_payload, ad, components, rep, config, interp, req,
-                      claim_record(claim, lane, config))
+                      claim_record(claim, branch_files, config))
     return rep
 
 
@@ -1485,7 +1485,7 @@ def inject_goldens(et: Any, goldens: Dict[str, str], asp_id: str = "hashfile",
     compares. By default every `asp_id` event is covered and a target with no
     golden gets a value that cannot match (an audit of a stack: a new binary
     fails); with `only_known` only the targets in `goldens` are touched (the
-    claim lane inside a package whose other events carry their own goldens)."""
+    claim branch inside a package whose other events carry their own goldens)."""
     et = copy.deepcopy(et)
 
     def walk(n: Any) -> None:

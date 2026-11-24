@@ -152,13 +152,13 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
     assert of_live[0].verdict.interpreter.kind == "legacy-walker"
     prov = of_live[0].golden_provenance
     assert prov[0] == GoldenProvenance(source="bundle", ref=f"bundle/{live.bid}", asp="hashevidence")
-    # the appraisal package's own claim lane was judged against the files it archived (plan P.5)
+    # the appraisal package's own claim branch was judged against the files it archived (plan P.5)
     assert prov[1].source == "bundle" and prov[1].ref == f"bundle/{live.appraisal_bid}"
     assert prov[1].targets == ["claim:claim", "claim:invocation", "claim:manifest", "claim:session", "claim:term"]
-    lane_verdicts = [c for c in audit.components if (c.targ_id or "").startswith("claim:")]
-    # 5 goldenbytes_appr over the appraisal's own lane + 5 pass-throughs of the live verdicts over the measurement's lane
-    assert len([c for c in lane_verdicts if c.appr_asp == "goldenbytes_appr"]) == 5 and len(lane_verdicts) == 10
-    assert all(c.passed for c in lane_verdicts)
+    branch_verdicts = [c for c in audit.components if (c.targ_id or "").startswith("claim:")]
+    # 5 goldenbytes_appr over the appraisal's own branch + 5 pass-throughs of the live verdicts over the measurement's branch
+    assert len([c for c in branch_verdicts if c.appr_asp == "goldenbytes_appr"]) == 5 and len(branch_verdicts) == 10
+    assert all(c.passed for c in branch_verdicts)
 
     # tamper the archived live appraisal package: the fetch refuses it
     p = Path(next(l.path for l in ledger.get(live.appraisal_bid).blob.locations if l.store == "local"))
@@ -202,7 +202,7 @@ def test_stack_and_config_evidence_with_the_real_cvm(tmp_path, config):
     assert s1, s1.error
     rec = ledger.get(s1.bid)
     assert rec.role == "stack" and rec.assurance == "signed+nonce" and rec.stack.executables == 8  # cvm, summarizer, 6 asps
-    assert s1.targets == 9 + 4  # + key, plus the settings lane (term, session, manifest, invocation)
+    assert s1.targets == 9 + 4  # + key, plus the settings branch (term, session, manifest, invocation)
     assert rec.stack.fingerprint == s1.fingerprint and rec.stack.fingerprint and rec.stack.invocation
     assert rec.rawev_count == 2 + 1 + 9 + 4  # sig, nonce, H_bin, 9 digests, 4 settings
     b1 = bless(ledger, cfg, s1.bid, note="first install")
@@ -220,7 +220,7 @@ def test_stack_and_config_evidence_with_the_real_cvm(tmp_path, config):
     assert v.error == "", v.error
     m = ledger.get(v.bid)
     assert m.golden_provenance is None
-    # the run claims the context the cache held (plan P.3), measured into its lane (P.2)
+    # the run claims the context the cache held (plan P.3), measured into its branch (P.2)
     assert m.claim is not None and m.claim.stack_bid == s1.bid and m.claim.config_bid == c1.bid
     assert m.claim.stack_fingerprint == s1.fingerprint and m.claim.fresh == "none" and m.claim.policy == "manual"
     from pybb.attestation.ledger_context import verify_claim
@@ -359,5 +359,5 @@ def test_combined_shape_against_the_real_cvm(tmp_path, config):
     audit = appraise_bundle(client, proto, ledger, config, a.bid, archive=archive)
     assert audit.error == "", audit.error
     assert audit and audit.binding_ok is True and audit.signature_ok is True and audit.nonce_wellformed is True
-    assert len(audit.components) == 13 + 5 and needs_keep(ledger, ledger.get(audit.appraisal_bid))  # + the lane
+    assert len(audit.components) == 13 + 5 and needs_keep(ledger, ledger.get(audit.appraisal_bid))  # + the branch
     assert len(ledger.appraisals_of(m.bid)) == 2

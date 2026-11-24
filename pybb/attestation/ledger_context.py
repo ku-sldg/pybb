@@ -8,7 +8,7 @@ itself and signed, never hashed by pybb:
           summarizer, the verifying public key and every executable in the
           ASP directory, under a `hashevidence` whose output H_bin — the
           CVM's sha256 over those digests in term order — is the stack's
-          FINGERPRINT (plan P.1); beside it a settings lane hashes the run's
+          FINGERPRINT (plan P.1); beside it a settings branch hashes the run's
           own term, session, manifest and `cvm_config.json`. One lineage
           per writer.
   config  `attestation_config`, one bundle PER PROTOCOL (`protocol_id` names
@@ -87,8 +87,8 @@ from .ledger_runs import (  # noqa: F401  (hashfile_targets, context_root, load_
     context_root,
     fetch_bundle,
     hashfile_targets,
-    lane_files,
-    lane_term,
+    branch_files,
+    branch_term,
     ledger_protocol,
     ledger_session,
     load_cache,
@@ -104,7 +104,7 @@ from .tools import _HASHFILE_TYPES, _hashfile_chain
 # the inputs of every one (plan O.2); the names appear on no record (P.9.9)
 CONSTRUCTORS = ("measure", "appraise", "combined", "audit", "appraise_combined", "audit_combined")
 INPUT_NAMES = ("term", "session", "manifest")
-# the settings lane of a context run: its own inputs and the CVM invocation
+# the settings branch of a context run: its own inputs and the CVM invocation
 SETTINGS = (("term", "term.json"), ("session", "session.json"), ("manifest", "manifest.json"),
             ("invocation", "cvm_config.json"))
 
@@ -124,24 +124,24 @@ def constructor_inputs(protocol: Any, constructor: str, config: LedgerConfig) ->
     """(term, session, manifest) exactly as the run path hands them to the
     CVM for `constructor` (ledger_runs: `measurement_request`,
     `appraisal_request`, `combined_request`, `_appraise_appraisal_bundle`),
-    claim lane included (its file paths are stable per protocol and
+    claim branch included (its file paths are stable per protocol and
     constructor, so the term is a function of the configuration)."""
     lp = ledger_protocol(protocol)
-    lane = lane_term(lane_files(config, protocol.protocol_id, constructor))
+    branch = branch_term(branch_files(config, protocol.protocol_id, constructor))
     if constructor == "measure":
-        return measurement_term(lp, lane), lp.session, lp.manifest
+        return measurement_term(lp, branch), lp.session, lp.manifest
     if constructor == "appraise":
-        return appraisal_term(lane), lp.session, lp.manifest
+        return appraisal_term(branch), lp.session, lp.manifest
     if constructor == "combined":
         cp = shaped_protocol(protocol, "combined")
-        return combined_term(cp, lane), cp.session, cp.manifest
+        return combined_term(cp, branch), cp.session, cp.manifest
     if constructor == "appraise_combined":
-        return appraisal_term(lane), combined_session(protocol.session), lp.manifest
+        return appraisal_term(branch), combined_session(protocol.session), lp.manifest
     if constructor in ("audit", "audit_combined"):
         session = audit_session(protocol.session)
         if constructor == "audit_combined":
             session["Session_Context"]["ASP_Types"]["hashevidence"] = copy.deepcopy(HASHEVIDENCE_KEEP)
-        return appraisal_term(lane), session, audit_manifest(protocol.manifest)
+        return appraisal_term(branch), session, audit_manifest(protocol.manifest)
     raise LedgerError(f"unknown constructor '{constructor}'")
 
 
@@ -183,7 +183,7 @@ def stack_files(cvm_config: Any, config: LedgerConfig, summarizer_bin: Optional[
     `asp_bin` (the stack is independent of which protocols use which ASP).
     Missing files are skipped. Sorted by target id: the order of the chain,
     hence of the digests H_bin covers (plan P.1). The CVM invocation is not
-    here — it is a settings-lane target beside H_bin, so identical builds
+    here — it is a settings-branch target beside H_bin, so identical builds
     under different paths or settings share a fingerprint."""
     if summarizer_bin is None:
         from . import summarizer
@@ -238,7 +238,7 @@ def fingerprint_term(measured: Dict[str, dict], settings: Dict[str, dict]) -> di
 def context_protocol(target: Any, config: LedgerConfig, files: Optional[Dict[str, Path]] = None,
                      settings: Optional[Dict[str, Path]] = None, metadata: str = "") -> Any:
     """A ProtocolDir for a context run or audit. `target` is a role name
-    (`stack` / `config`) with the measured `files` and the settings-lane
+    (`stack` / `config`) with the measured `files` and the settings-branch
     `settings` for a measurement, or a stored stack/config BundleRecord for
     an audit (its `protocol_id` is kept, since a config bundle is filed under
     the protocol it describes)."""
@@ -265,7 +265,7 @@ def context_protocol(target: Any, config: LedgerConfig, files: Optional[Dict[str
 class ContextReading(BaseModel):
     """What pybb reads off a stack/config package: the fingerprint slot, the
     measured digests beneath it (target id -> base64, in term order) and the
-    settings-lane digests. Identification only."""
+    settings-branch digests. Identification only."""
 
     fingerprint: str
     digests: Dict[str, str]
@@ -323,7 +323,7 @@ class ContextMeasurement(BaseModel):
     bid: str = ""
     ledger_ref: str = ""
     evidence_ref: str = ""
-    targets: int = 0  # hashfile targets measured (digests under H plus the settings lane)
+    targets: int = 0  # hashfile targets measured (digests under H plus the settings branch)
     fingerprint: str = ""  # the H slot, base64
     error: str = ""
 
@@ -335,7 +335,7 @@ def _measure_context(client: Any, role: str, files: Dict[str, Path], run_dir: Pa
                      ledger: Ledger, config: LedgerConfig, archive: Any, *, metadata: str,
                      protocol_id: Optional[str] = None) -> Tuple[ContextMeasurement, Optional[ContextReading],
                                                                  Optional[Any], Optional[list], Optional[Any], dict]:
-    """The common half of `measure_stack` / `measure_config`: settings lane,
+    """The common half of `measure_stack` / `measure_config`: settings branch,
     canonical term as a fixed point, the run, the reading. Returns the
     measurement (error set on failure) plus what the caller needs to build
     the record: reading, lp, payload, desc, request."""
@@ -501,7 +501,7 @@ def context_goldens(ledger: Ledger, target: BundleRecord, against: Optional[str]
             return {}, None, [], "config bundle carries no file list"
         goldens = {f.targ_id: base64.b64encode(bytes.fromhex(f.blob.blob_sha256)).decode()
                    for f in target.config.files if f.blob.blob_sha256}
-        goldens.update(target.config.settings)  # the settings lane: slot copies on the record
+        goldens.update(target.config.settings)  # the settings branch: slot copies on the record
         ref = f"bundle/{target.key_id}"
         prov = [GoldenProvenance(source="bundle", ref=ref, targets=["input:*", "config:*"])]
         fp = target.config.fingerprint or None
@@ -613,7 +613,7 @@ class ClaimVerification(BaseModel):
 def verify_claim(ledger: Ledger, bundle: BundleRecord) -> ClaimVerification:
     v = ClaimVerification(bid=bundle.key_id)
     c = bundle.claim
-    if c is None or not (c.stack_bid or c.config_bid):  # a lane without a claim: nothing to verify
+    if c is None or not (c.stack_bid or c.config_bid):  # a branch without a claim: nothing to verify
         return v
     v.has_claim = True
     my_tx = ledger.tx_of(key_for(bundle))

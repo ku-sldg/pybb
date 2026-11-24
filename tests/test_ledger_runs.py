@@ -383,14 +383,14 @@ def test_combined_term_and_session_match_the_spike(proto):
     assert "hashevidence" in types and types["sig"]["FWD"]["FWD"] == "EXTEND"
 
 
-def test_hash_lane_offsets_for_replace_and_extend(proto):
-    from pybb.attestation.ledger_runs import combined_session, hash_lane, lift_measurement
+def test_hash_branch_offsets_for_replace_and_extend(proto):
+    from pybb.attestation.ledger_runs import combined_session, hash_branch, lift_measurement
 
     split_sess = ledger_protocol(proto).session
-    _l, right, off = hash_lane(APPR["PAYLOAD"], split_sess)
+    _l, right, off = hash_branch(APPR["PAYLOAD"], split_sess)
     assert off == 3  # sig, nonce, H under a REPLACE hashevidence
     comb_sess = combined_session(proto.session)
-    _l, right, off = hash_lane(COMBINED["PAYLOAD"], comb_sess)
+    _l, right, off = hash_branch(COMBINED["PAYLOAD"], comb_sess)
     assert off == 9  # sig2, nonce2, H, then the six retained slots of P
     p = lift_measurement(COMBINED["PAYLOAD"], comb_sess)
     assert len(p[0]["RawEv"]) == 6

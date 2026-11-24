@@ -1685,10 +1685,10 @@ lseq M
            (lseq (asp generate_nonce) SIG))                                            ← nonce2, outer SIG
 ```
 
-`M` runs first; its evidence goes to both lanes. The signing lane draws the
+`M` runs first; its evidence goes to both branches. The signing branch draws the
 measurement nonce, signs (that is P), then `hashevidence` — typed
 **EXTEND**, `EvInSig: ALL` — prepends `H = sha256(P's RawEv)` and keeps P
-behind it. The appraisal lane receives `M`'s evidence only, so no
+behind it. The appraisal branch receives `M`'s evidence only, so no
 companion for `sig` or `generate_nonce` runs: the live appraisal judges
 what was measured and nothing else (every `asp_evt` in APPR's input must
 have a companion, so sig/nonce can only be left unjudged by keeping them
@@ -1735,7 +1735,7 @@ judges `sig2`/`nonce2`, passes the verdict nodes through, and at the EXTEND
 re-appraises P beneath it, signature and nonce included.
 
 Reader changes: lift P from the span beneath `hashevidence`; start the APPR
-lane after the whole left lane (`1 + size(et_P)` past `H`) —
+branch after the whole left branch (`1 + size(et_P)` past `H`) —
 `appraisal_branch` today assumes a REPLACE `hashevidence`.
 
 Session typing caveat: a session has one FWD per ASP id. Typing
@@ -1827,7 +1827,7 @@ One real-CVM run of the `combined` term on the l1a fixture (`M` = four
 4. `describe_package` of the whole package with the appraiser target id
    finds exactly one nonce (`nonce2`), `signed+nonce`, a `bid` distinct
    from P's.
-5. The APPR lane (after the whole left lane) type-checks in the verified
+5. The APPR branch (after the whole left branch) type-checks in the verified
    summarizer: four `goldenbytes_appr`, all passing, no `sig_appr`, no
    `nonce_appr`.
 6. Extract-and-appraise: the lifted P fed to the `appraise` term yields a
@@ -1845,7 +1845,7 @@ the context blob, the `hashevidence` typing caveat (M.4, M.6).
 criteria pass.** 13 slots `[sig2, nonce2, H, sig, nonce, h1..h4, v1..v4]`,
 all accounted; the lifted P (6 slots) is `signed+nonce`, its
 `rawev_sha256` equals `H`; the whole package has one appraiser nonce and a
-`bid` distinct from P's; the summarizer accepts the APPR lane: four
+`bid` distinct from P's; the summarizer accepts the APPR branch: four
 `goldenbytes_appr`, all passing, no `sig_appr`/`nonce_appr`; the lifted P
 fed to `appraise` binds to the same `H` (its six components pass,
 `sig_appr` and `nonce_appr` now among them, as a later appraiser wants);
@@ -1866,11 +1866,11 @@ all; `H` equals the sha256 of the five retained P' bytes and
 `describe_package(P').rawev_sha256`; the whole package has one nonce,
 `signed+nonce`, and the same `bid` as the lifted P' (which alone labels
 `nonce`, as expected — its only signature is the outer one); the verified
-summarizer accepts the APPR lane and returns `nonce_appr` + 4 ×
+summarizer accepts the APPR branch and returns `nonce_appr` + 4 ×
 `goldenbytes_appr`, all passing, no `sig_appr`; feeding the lifted P' to
 the `appraise` term yields a binding equal to `H`, and its five components
 pass. One reader change surfaced: `appraisal_branch` computes the APPR
-lane's offset as `hashevidence.start + count` (1 slot), which is right for
+branch's offset as `hashevidence.start + count` (1 slot), which is right for
 REPLACE but under EXTEND must skip the retained P' as well
 (`start + 1 + size(et_P')`); the `inline` reader needs that generalisation
 (size of the subtree beneath `hashevidence` from the layout). Nothing else
@@ -2279,23 +2279,23 @@ are (no backfill; records are immutable).
    stack/config; an "approved protocol" record; the frozen-inputs policy of
    O.3; informational readiness line only for now.
 
-## P. Context claims: CVM-computed fingerprints, the measured claim lane, refresh policy (planning 2026-11-23; spike passed 2026-11-23)
+## P. Context claims: CVM-computed fingerprints, the measured claim branch, refresh policy (planning 2026-11-23; spike passed 2026-11-23)
 
 **STATUS: implemented 2026-11-23** in three stages: P.11 (appraisal chains,
-`golden_provenance`); P.1 (fingerprints as CVM slots, the settings lane,
+`golden_provenance`); P.1 (fingerprints as CVM slots, the settings branch,
 slot copies on `StackInfo`/`ConfigInfo`/`BlessingRecord`, the cache file);
-P.2–P.5 (the claim lane in every run term, `ContextClaim` on run bundles,
+P.2–P.5 (the claim branch in every run term, `ContextClaim` on run bundles,
 `ContextConfig.refresh` with `manual` default and on-demand refresh,
-`verify_claim`, lane goldens in live and later appraisals). Implementation
-notes: the lane's `hashfile`/`goldenbytes_appr` typing joined
+`verify_claim`, branch goldens in live and later appraisals). Implementation
+notes: the branch's `hashfile`/`goldenbytes_appr` typing joined
 `LEDGER_ASP_TYPES`, so every ledger session types them; a run whose writer
-has measured nothing still measures its lane and records the five files
-under an empty claim, so later appraisals can judge the lane; lane goldens
+has measured nothing still measures its branch and records the five files
+under an empty claim, so later appraisals can judge the branch; branch goldens
 are injected `only_known`, never clobbering a measurement's provisioned
 goldens; `--against claim:<bid>` for stack audits was dropped — a claim
 carries fingerprints, not per-target goldens, so a stack audit against a
 claim would be the fingerprint check `verify_claim` already reports;
-`scripts/spike_context_lane.py` is the P.2 spike (right_path semantics and
+`scripts/spike_context_branch.py` is the P.2 spike (right_path semantics and
 the three shapes, real CVM). Builds on O. O linked a run to its
 configuration by hash equality of pybb-computed pins and to its stack by
 ledger order only (O.7). P makes both links CVM-made and lets a platform
@@ -2357,28 +2357,28 @@ must be applied *after* `ledger_session`, which re-applies the ledger's
 REPLACE default (`combined_session` already does it in that order). With
 REPLACE the CVM silently erases the digests beneath `H`.
 
-### P.2 The measured claim lane in every run term
+### P.2 The measured claim branch in every run term
 
 Each run writes five files under `<state_dir>/context/runs/<run>/` just
 before it runs — its canonical `term.json` (the fixed point: its bytes are
-the request's TERM, including the lane's own targets), `session.json`,
+the request's TERM, including the branch's own targets), `session.json`,
 `manifest.json`, `cvm_config.json`, and `claim.json` (P.3) — and the term
-measures them in a lane the run's measurement never sees:
+measures them in a branch the run's measurement never sees:
 
 | constructor | term |
 |---|---|
 | `measure` | `lseq (bseq left_path (asp generate_nonce) (bseq right_path CLAIM M)) SIG` |
 | `appraise` | `lseq (bseq right_path CLAIM (bseq both_paths (asp hashevidence) APPR)) (lseq (asp generate_nonce) SIG)` |
-| `combined` | `lseq M (lseq (bseq right_path CLAIM (bseq both_paths SIGN_LANE APPR)) (lseq (asp generate_nonce) SIG))` |
+| `combined` | `lseq M (lseq (bseq right_path CLAIM (bseq both_paths SIGN_BRANCH APPR)) (lseq (asp generate_nonce) SIG))` |
 
 `CLAIM` = `hashfile` chain over the five files, target ids `claim:term`,
 `claim:session`, `claim:manifest`, `claim:invocation`, `claim:claim`.
 `bseq right_path` hands the incoming evidence to the right branch and
-`mt_evc` to the lane, so an appraisal run's lane does not retain a copy of
+`mt_evc` to the branch, so an appraisal run's branch does not retain a copy of
 the package it appraises (an EXTEND `hashfile` prepends to its input). The
-lane is always the **left-most branch at the top of the term body**, so
+branch is always the **left-most branch at the top of the term body**, so
 RawEv is `[sig, nonce, 5 claim slots, …as today]` for `measure` and
-`appraise`; readers (`hash_lane`, `appraisal_branch`, `lift_measurement`,
+`appraise`; readers (`hash_branch`, `appraisal_branch`, `lift_measurement`,
 `describe_package`) step over a fixed five-slot prefix located by layout
 (`claim:` target ids), and `APPR` judges only its own branch, so live
 verdicts are unchanged. *Confirm in the implementation spike:* `right_path`
@@ -2406,7 +2406,7 @@ CVM last measured about itself — slot copies, no pybb hashing:
  "configs": {"<pid>": {"bid": "…", "fingerprint": "<H_cfg b64>", "measured_at": "…"}}}
 ```
 
-Each run copies the cache (restricted to its protocol) into its lane's
+Each run copies the cache (restricted to its protocol) into its branch's
 `claim.json` and into the record as `claim: ContextClaim` — `stack_bid`,
 `stack_fingerprint`, `stack_measured_at`, `config_bid`,
 `config_fingerprint`, `config_measured_at`, `fresh` (`none` | `stack` |
@@ -2438,8 +2438,8 @@ re-measured and the claim's `fresh`/`policy` say why.
   `blessing/<bid>`, or `claim:<run bid>` to judge a stack bundle against
   what a run claimed; the appraisal's `golden_provenance` (P.11) records
   which.
-- **Run bundle's lane:** an audit of a measurement or appraisal bundle
-  (B.6 machinery) judges the lane's five `hashfile` events against goldens
+- **Run bundle's branch:** an audit of a measurement or appraisal bundle
+  (B.6 machinery) judges the branch's five `hashfile` events against goldens
   taken from the record's `claim.files` digests — "the files measured are
   the files archived" — and, for `claim:term`, against the config bundle's
   `input:<constructor>:term` slot — "this run's inputs are the measured
@@ -2473,13 +2473,13 @@ re-measured and the claim's `fresh`/`policy` say why.
 
 | where | change |
 |---|---|
-| `ledger_context.py` | stack/config terms per P.1 (sorted chains, settings lane, EXTEND after `ledger_session`); `claim.json` cache (`write_cache`/`load_cache`); `materialize_run_inputs` (five files, fixed point); `CLAIM` lane constructors; `verify_claim`; `refresh_if_due`; `stack_goldens` reads `input` spans beneath `H` |
-| `ledger_runs.py` | constructors gain the lane (`measurement_term`, `appraisal_term`, `combined_term` take the lane targets); `hash_lane`, `appraisal_branch`, `lift_measurement` step over the `claim:` prefix; `build_bundle_record(claim=, golden_provenance=)`; `_appraise_context_bundle` injects the `hashevidence` golden; `_appraise_appraisal_bundle` and measurement audits inject lane goldens from `claim.files`; every injection site records its provenance entry; N.3's `deferred` default and `live_appraisal_of` go (P.11) |
+| `ledger_context.py` | stack/config terms per P.1 (sorted chains, settings branch, EXTEND after `ledger_session`); `claim.json` cache (`write_cache`/`load_cache`); `materialize_run_inputs` (five files, fixed point); `CLAIM` branch constructors; `verify_claim`; `refresh_if_due`; `stack_goldens` reads `input` spans beneath `H` |
+| `ledger_runs.py` | constructors gain the branch (`measurement_term`, `appraisal_term`, `combined_term` take the branch targets); `hash_branch`, `appraisal_branch`, `lift_measurement` step over the `claim:` prefix; `build_bundle_record(claim=, golden_provenance=)`; `_appraise_context_bundle` injects the `hashevidence` golden; `_appraise_appraisal_bundle` and measurement audits inject branch goldens from `claim.files`; every injection site records its provenance entry; N.3's `deferred` default and `live_appraisal_of` go (P.11) |
 | `ledger.py` | `ContextClaim`; `StackInfo.fingerprint`, `StackInfo.invocation`, `ConfigInfo.fingerprint` (slot copies); `BlessingRecord.fingerprint`; `ContextConfig.refresh`; P.11: remove `appraisal_kind`, `Verdict.agrees_with_live`, `Verdict.checks`, `baseline`; add `golden_provenance: List[GoldenProvenance]` (required on appraisals); `shape` keeps `measure`/`appraise`/`combined` |
 | `knowledge_sources.py` | `"context": "fresh"`; episode/run refresh hooks per P.4 |
 | `examples/ledger_context.py`, `appraise_from_ledger.py` | `--against claim:<bid>`; print claims and `verify_claim` |
-| tests | the spike's six groups as integration tests; lane layout under the canned client; cache and claim round trip; each refresh policy; readers over lane-bearing packages |
-| docs | `ledger_records.md` (`claim`, fingerprints, lane slots), `ledger.md` (claims, policies, on demand), this section |
+| tests | the spike's six groups as integration tests; branch layout under the canned client; cache and claim round trip; each refresh policy; readers over branch-bearing packages |
+| docs | `ledger_records.md` (`claim`, fingerprints, branch slots), `ledger.md` (claims, policies, on demand), this section |
 
 ### P.8 Limits (stated, not solved)
 
@@ -2500,7 +2500,7 @@ re-measured and the claim's `fresh`/`policy` say why.
    recipe is dropped.
 2. *Resolved:* the invocation (`cvm_config.json`) is measured beside, not
    inside, `H_bin`.
-3. *Resolved:* every run term carries the measured claim lane (five files,
+3. *Resolved:* every run term carries the measured claim branch (five files,
    left-most branch, `bseq right_path`); the `appraise` and `combined`
    readers step over it.
 4. *Resolved:* the claim is also a record member (`claim: ContextClaim`)
@@ -2530,15 +2530,15 @@ re-measured and the claim's `fresh`/`policy` say why.
 P measures the run's inputs by writing canonical copies to files and
 pointing `hashfile` at them, because that needs nothing from the CVM. The
 gap it leaves is that a reader trusts pybb to have handed the CVM the same
-bytes it wrote to the lane's files (`term_sha256 == h_term` on the record is
+bytes it wrote to the branch's files (`term_sha256 == h_term` on the record is
 pybb's own witness). Three ways the CVM could hash its own inputs, in
 increasing order of principle and cost:
 
 1. **Split input files (CVM command line).** The CVM takes `--term_file`,
    `--session_file`, `--manifest_file`, `--evidence_file` instead of one
-   request file. pybb then passes the lane's files directly and `hashfile`
+   request file. pybb then passes the branch's files directly and `hashfile`
    measures the very files the CVM read: no copies, no witness needed, the
-   lane and the fixed point unchanged. A `ku-sldg/cvm` CLI change with no
+   branch and the fixed point unchanged. A `ku-sldg/cvm` CLI change with no
    new semantics; the natural next step after P.
 2. **A built-in ASP over the request and manifest files** the CVM was
    started with (paths exported to ASPs). Rejected as a direction: the
@@ -2603,7 +2603,7 @@ appraisal may draw on several sources:
 | an appraisal bundle (B.6) | `{bundle, ref: bundle/<judged bid>, asp: hashevidence}` — its `rawev_sha256` as the binding golden |
 | a stack bundle | `{blessing \| claim, ref, targets: [stack:*]}` + `{same ref, asp: hashevidence}` for `H_bin` |
 | a config bundle | `{bundle, ref: bundle/<cbid>, targets: [input:*]}` — its own archived files |
-| a run carrying a claim lane | the entry for its main judgment, plus `{bundle, ref: bundle/<config bid>, targets: [claim:term, claim:session, claim:manifest]}` and `{bundle, ref: bundle/<run bid>, targets: [claim:invocation, claim:claim]}` |
+| a run carrying a claim branch | the entry for its main judgment, plus `{bundle, ref: bundle/<config bid>, targets: [claim:term, claim:session, claim:manifest]}` and `{bundle, ref: bundle/<run bid>, targets: [claim:invocation, claim:claim]}` |
 
 Rules: `ref`, when present, must be a key the ledger holds at commit
 (enforced like `inputs`); a `claim` source refers to the run bundle carrying
@@ -2635,7 +2635,7 @@ failing component by the entry covering its target.
 11. M (configurable bundle shapes: `split`, `combined`) — implemented 2026-11-20.
 12. N (measure now, appraise later; `Measured`/`Appraised`) — implemented 2026-11-20.
 13. O (stack and configuration evidence; operator-commanded; retires B.8's blessing) — implemented 2026-11-20; precedes G, whose remote attester needs its own stack lineage.
-14. P (CVM-computed fingerprints, the measured claim lane, context claims and refresh policy) — implemented 2026-11-23 in three stages.
+14. P (CVM-computed fingerprints, the measured claim branch, context claims and refresh policy) — implemented 2026-11-23 in three stages.
 
 ## Decisions (all resolved 2026-11-17)
 

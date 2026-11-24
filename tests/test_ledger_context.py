@@ -53,9 +53,9 @@ from pybb.attestation.ledger_context import (
 from pybb.attestation.ledger_runs import (
     NONCE_ASP,
     audit_session,
-    has_lane,
+    has_branch,
     inject_goldens,
-    lane_targ,
+    branch_targ,
     ledger_protocol,
     measure,
     MISSING_GOLDEN_B64,
@@ -238,11 +238,11 @@ def test_stack_files_cover_the_installation_sorted_by_logical_id(fake_stack, con
     assert asps == {f"stack:asp:{n}" for n in ("hashfile", "sig", "sig_appr", "goldenbytes_appr",
                                                 "generate_nonce", "nonce_appr", "hashevidence", "magic_appr")}
     assert "stack:asp:README.txt" not in files, "only executables"
-    assert "stack:invocation" not in files, "the invocation is a settings-lane target, not under H_bin"
+    assert "stack:invocation" not in files, "the invocation is a settings-branch target, not under H_bin"
     assert list(files) == sorted(files), "the chain order is the sorted target-id order"
 
 
-def test_measure_stack_records_the_fingerprint_slot_and_the_settings_lane(tmp_path, fake_stack, config):
+def test_measure_stack_records_the_fingerprint_slot_and_the_settings_branch(tmp_path, fake_stack, config):
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     client = ContextClient()
     m = measure_stack(client, ledger, config, cvm_config=fake_stack, summarizer_bin=fake_stack.summarizer)
@@ -489,22 +489,22 @@ def test_blessing_record_key_relpath_and_mirror_row():
     assert audit.golden_provenance[1].asp == "hashevidence" and mirror_row(key_for(audit), audit)["input_bid"] == "cd" * 32
 
 
-# ── stage 3: the measured claim lane, claims, refresh (plan P.2–P.5) ─────────
+# ── stage 3: the measured claim branch, claims, refresh (plan P.2–P.5) ─────────
 
 
 def _ctx_client(fake_stack) -> ContextClient:
     c = ContextClient()
-    c.config = fake_stack  # the CvmConfig the lane's cvm_config.json records
+    c.config = fake_stack  # the CvmConfig the branch's cvm_config.json records
     return c
 
 
-def test_run_carries_the_claim_measured_into_its_lane(tmp_path, fake_stack, config):
+def test_run_carries_the_claim_measured_into_its_branch(tmp_path, fake_stack, config):
     proto = ProtocolDir.load(str(L1A))
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     client = _ctx_client(fake_stack)
     from pybb.attestation.ledger_runs import archiver
     archive = archiver(tmp_path / "evidence")
-    # no cache yet: the lane is there and its files are archived, but the claim names nothing
+    # no cache yet: the branch is there and its files are archived, but the claim names nothing
     m0 = measure(client, proto, ledger, config, archive=archive)
     assert m0, m0.error
     r0 = ledger.get(m0.bid)
@@ -512,15 +512,15 @@ def test_run_carries_the_claim_measured_into_its_lane(tmp_path, fake_stack, conf
     import gzip
     pkg0 = json.loads(gzip.open(m0.evidence_ref).read())["PAYLOAD"]
     lp = ledger_protocol(proto)
-    assert has_lane(pkg0, lp.session)
-    lane_dir = Path(config.state_dir) / "context" / "runs" / proto.protocol_id / "measure"
-    assert json.loads((lane_dir / "claim.json").read_bytes()) == {}
-    assert json.loads((lane_dir / "cvm_config.json").read_bytes())["asp_bin"] == fake_stack.asp_bin
+    assert has_branch(pkg0, lp.session)
+    branch_dir = Path(config.state_dir) / "context" / "runs" / proto.protocol_id / "measure"
+    assert json.loads((branch_dir / "claim.json").read_bytes()) == {}
+    assert json.loads((branch_dir / "cvm_config.json").read_bytes())["asp_bin"] == fake_stack.asp_bin
     # the term file is the fixed point: its bytes are the request's TERM, which names it
-    assert sha256_hex((lane_dir / "term.json").read_bytes()) == r0.term_sha256
-    assert str(lane_dir / "term.json") in (lane_dir / "term.json").read_text()
+    assert sha256_hex((branch_dir / "term.json").read_bytes()) == r0.term_sha256
+    assert str(branch_dir / "term.json") in (branch_dir / "term.json").read_text()
 
-    # with a cache, the run claims its context and the lane measures the claim file
+    # with a cache, the run claims its context and the branch measures the claim file
     s1 = measure_stack(client, ledger, config, summarizer_bin=fake_stack.summarizer)
     c1 = measure_config(client, proto, ledger, config)
     m1 = measure(client, proto, ledger, config, archive=archive)
@@ -530,22 +530,22 @@ def test_run_carries_the_claim_measured_into_its_lane(tmp_path, fake_stack, conf
     assert r1.claim.stack_bid == s1.bid and r1.claim.stack_fingerprint == s1.fingerprint
     assert r1.claim.config_bid == c1.bid and r1.claim.config_fingerprint == c1.fingerprint
     assert r1.claim.fresh == "none" and r1.claim.policy == "manual"
-    assert {f.targ_id for f in r1.claim.files} == {lane_targ(n) for n in ("term", "session", "manifest", "invocation", "claim")}
+    assert {f.targ_id for f in r1.claim.files} == {branch_targ(n) for n in ("term", "session", "manifest", "invocation", "claim")}
     for f in r1.claim.files:
         local = next(l.path for l in f.blob.locations if l.store == "local")
         assert sha256_hex(Path(local).read_bytes()) == f.blob.blob_sha256 and f.blob.encoding == "json"
-    claim_file = json.loads((lane_dir / "claim.json").read_bytes())
+    claim_file = json.loads((branch_dir / "claim.json").read_bytes())
     assert claim_file["stack"]["bid"] == s1.bid and claim_file["config"]["bid"] == c1.bid
-    # the package's lane slots are the CVM's digests of exactly those files (simulated here)
+    # the package's branch slots are the CVM's digests of exactly those files (simulated here)
     pkg1 = json.loads(gzip.open(m1.evidence_ref).read())["PAYLOAD"]
     from pybb.attestation.ledger import slot_layout
-    lane = {sp.asp_targid: pkg1[0]["RawEv"][sp.start] for sp in slot_layout(pkg1[1], lp.session) if sp.asp_targid and sp.asp_targid.startswith("claim:")}
+    branch = {sp.asp_targid: pkg1[0]["RawEv"][sp.start] for sp in slot_layout(pkg1[1], lp.session) if sp.asp_targid and sp.asp_targid.startswith("claim:")}
     assert [sp.start for sp in slot_layout(pkg1[1], lp.session) if sp.asp_targid and sp.asp_targid.startswith("claim:")] == [2, 3, 4, 5, 6]
     for f in r1.claim.files:
-        assert lane[f.targ_id] == base64.b64encode(bytes.fromhex(f.blob.blob_sha256)).decode()
-    # the run's term digest in the lane equals the config bundle's input digest: run→config by CVM digests
+        assert branch[f.targ_id] == base64.b64encode(bytes.fromhex(f.blob.blob_sha256)).decode()
+    # the run's term digest in the branch equals the config bundle's input digest: run→config by CVM digests
     cfg_files = {f.targ_id: f.blob.blob_sha256 for f in ledger.get(c1.bid).config.files}
-    assert cfg_files[input_targ("measure", "term")] == base64.b64decode(lane["claim:term"]).hex()
+    assert cfg_files[input_targ("measure", "term")] == base64.b64decode(branch["claim:term"]).hex()
 
     # the reader's check (plan P.5)
     v = verify_claim(ledger, r1)

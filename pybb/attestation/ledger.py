@@ -220,7 +220,7 @@ class ConfigInfo(BaseModel):
     constructors: List[str] = []
     files: List[ConfigFile] = []
     fingerprint: str = ""
-    settings: Dict[str, str] = {}  # the settings-lane slots (config:term … config:invocation), base64
+    settings: Dict[str, str] = {}  # the settings-branch slots (config:term … config:invocation), base64
 
 
 class ContextClaim(BaseModel):
@@ -229,7 +229,7 @@ class ContextClaim(BaseModel):
     they came from, when the CVM measured them, what this run re-measured
     (`fresh`) and the refresh policy in force. A claim is a statement, not
     evidence; the CVM binds it to the run by hashing the claim file in the
-    run's lane (P.2), and `files` are the five lane files archived so an
+    run's branch (P.2), and `files` are the five branch files archived so an
     audit can hand their digests back as goldens."""
 
     stack_bid: str = ""
@@ -297,7 +297,7 @@ class BundleRecord(LedgerRecord):
     # run context (plan O): stack / config bundles describe themselves
     stack: Optional[StackInfo] = None
     config: Optional[ConfigInfo] = None
-    # the writer's claim of its context, measured into the run's lane (plan P.2/P.3)
+    # the writer's claim of its context, measured into the run's branch (plan P.2/P.3)
     claim: Optional[ContextClaim] = None
 
     @model_validator(mode="after")

@@ -290,7 +290,7 @@ def _attest_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,
                    archive: Any, ledger: Any, config: Any, state: Optional[dict] = None) -> Appraised:
     """The nonce'd two-run flow (ledger_runs.attest) as an Appraised. Runs
     carry no pointer to their context; they carry the writer's CLAIM of it,
-    measured into the run's lane (plan P.2/P.3), refreshed first when the
+    measured into the run's branch (plan P.2/P.3), refreshed first when the
     policy or the measurement (`"context": "fresh"`) says so (P.4)."""
     from .ledger_runs import attest
 
