@@ -2972,13 +2972,19 @@ deleted. `request` blobs are archived for every run, certified or not.
 
 **Live appraisal** takes the measurement's `PAYLOAD` as initial evidence.
 `APPR` therefore judges the measurement's six branch events beside its
-measurements: goldens for the `cvm:` slots are injected from the writer's
-blessed `cert` bundle when one exists (`golden_provenance {cert, ref}`), so
-"this measurement was made on the blessed stack under the registered
-inputs" is a CVM verdict on the ledger — what P.5 wanted and only
-approximated by judging pybb's own files. With no cert bundle, pybb issues
-`SELFCERT` first (T.6). An appraisal run certified itself carries its own
-branch, judged in turn by a later B.6 audit.
+measurements. The expectation for the stack trio (`stack`, `self`,
+`version`) is a `SELFCERT` that **predates the run**: the writer's blessing
+for this protocol, else the writer's earlier cert bundle for it, else — when
+neither exists — the CVM certifies itself immediately before the
+measurement run (`ensure_stack_reference`). The input trio comes from the
+cert bundle registering this request (written after the run if new, T.6).
+So "this run used the stack an earlier SELFCERT described" is a CVM verdict
+on the ledger, and a package's own values are never its expectation: a
+stored package with no earlier SELFCERT by its writer fails closed
+(`--against` names a reference explicitly). An appraisal run certified
+itself carries its own branch, judged in turn by a later B.6 audit. In the
+`combined` shape the live `APPR` judges `M` only; the stack judgment of a
+combined run is the later audit's.
 
 **Registration covers every certified run** (T.6 as implemented): the
 measurement, the live appraisal, later appraisals and audits each register
@@ -3052,21 +3058,37 @@ stack would need pybb to send a manifest naming every binary in `asp_bin`,
 which decision T.10.9 rejected: the manifest is the AM's declared
 capability.)
 
-### T.7b A verifier's walk (run 2026-12-01 against `pybb2`)
+### T.7b The verifier's procedure (settled 2026-12-01)
 
-For the newest verification measurement: (1) verified read of the record;
-(2) fetch by stated location, bytes hash to `blob_sha256`; (3) re-cut CERT
-and PROTOCOL from the signed PAYLOAD (24 slots = sig + 6 + 17); (4) OpenSSL
-verifies the outer signature over CERT ++ PROTOCOL with the key whose
-fingerprint is `committer_fp`; (5) `verify_cert`: stack and inputs equal the
-blessed cert bundle; (6) the blessed cert bundle's 12 per-binary digests
-equal the verifier's local binaries, `self` equals its CVM, and `stack`
-recomputes from the per-binary slots; (7) `reproduce`: the verifier's own
-CVM's SELFCERT over the archived request gives the same six digests; (8) a
-CVM-judged later appraisal (six `goldenbytes_appr` verdicts over the branch,
-goldens from blessing and cert) and (9) an audit of the cert bundle against
-its blessing both pass and land on the ledger. Only (4) and (6) involve any
-hashing outside the CVM, and both are cross-checks of CVM output.
+A relying party that did not write the ledger checks a run in four steps,
+three of them CVM runs on its own installation; everything else pybb can
+print (`show`, `verify_cert`) is a report for a human, not a step:
+
+1. **Fetch.** Verified read of the record; the package by stated location;
+   refuse bytes that do not hash to `blob_sha256`. An integrity gate, not a
+   judgment.
+2. **Reproduce** (`ledger_cert.py reproduce <bid>`). The verifier's own CVM
+   runs `SELFCERT` over the archived request blobs (term, session, manifest
+   as sent). Equal `in:*` digests: the same request was parsed. Equal
+   `stack`/`self`/`version`: the verifier runs the same installation; a
+   difference is a finding, not a failure.
+3. **Appraise** (`appraise_from_ledger.py <bid>`). The verifier's own CVM
+   judges the signed package: `sig_appr` and `nonce_appr`, the protocol's
+   companions against the provisioned goldens, and `goldenbytes_appr` over
+   the six slots against the writer's earlier SELFCERT (stack trio, blessed
+   preferred) and the registering cert bundle (input trio). The verdict
+   lands on the ledger with its `golden_provenance`.
+4. **Audit** (`ledger_cert.py audit <cert bid>`), when the per-binary detail
+   should be judged: the referenced cert bundle against the blessing.
+
+Run 2026-12-01 against `pybb2` for the newest verification measurement: all
+four passed (24-slot package; 12 binaries; six digests reproduced exactly by
+a second CVM over the archived request). The walk also found that the CVM's
+JSON decoder is key-order sensitive, which fixed how request blobs are
+archived (T.2). Only step 1 hashes anything outside the CVM. The appraiser
+needs a CVM of the matching release, the appraisal duals the session names
+(asp-libs), and the ledger — not the measured targets, not the writer's
+installation; step 2 tells it whether it has the latter.
 
 ### T.8 Against Q
 
@@ -3116,6 +3138,12 @@ is now small, since the CVM already cuts the views. Section G untouched.
    Revisit if provisioning bundles are ever audited against a stack.
 9. *2026-12-01:* `stack` measures the manifest's declared ASPs (as the CVM
    defines it); pybb does not widen the manifest to the whole ASP directory.
+10. *2026-12-01:* the SELFCERT a run's stack is judged against must be
+    recorded before the run (blessing preferred); pybb certifies first when
+    none exists, and never uses a package's own values as its expectation.
+    The verifier's procedure is: fetch (hash gate), `reproduce` (own CVM),
+    `appraise` (own CVM, goldens from the earlier SELFCERT and the
+    registration), optionally `audit` the referenced cert bundle.
 
 ## Order of work
 

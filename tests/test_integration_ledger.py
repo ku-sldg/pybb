@@ -128,13 +128,9 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     client = CvmSubprocessClient()
 
-    def archive(obj, pid, kind):
-        p = tmp_path / "evidence" / f"{pid}.{kind}.json.gz"
-        p.parent.mkdir(exist_ok=True)
-        with gzip.open(p, "wb") as f:
-            f.write(json.dumps(obj).encode())
-        return str(p)
+    from pybb.attestation.ledger_runs import archiver
 
+    archive = archiver(tmp_path / "evidence")  # unique names: two cert bundles must not share a file
     live = attest(client, proto, ledger, config, archive=archive)
     assert live.passed, live.error
 
@@ -160,7 +156,9 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
     registered = {c.constructor: c for _tx, c in cert_bundles(ledger, config.appraiser_id)}
     assert set(registered) >= {"measure", "appraise"}
     assert prov[1] == GoldenProvenance(source="cert", ref=f"bundle/{registered['appraise'].bid}",
-                                       targets=["stack", "in:term", "in:session", "in:manifest", "self", "version"])
+                                       targets=["stack", "self", "version"])  # the latest SELFCERT recorded before the appraisal
+    assert prov[2] == GoldenProvenance(source="cert", ref=f"bundle/{registered['appraise'].bid}",
+                                       targets=["in:term", "in:session", "in:manifest"])
     branch_verdicts = [c for c in audit.components if c.target_asp.startswith("cvm:")]
     # 6 goldenbytes_appr over the appraisal's own six slots; the live verdicts over the measurement's
     # six slots ride along as magic_appr pass-throughs
@@ -221,7 +219,9 @@ def test_certified_runs_with_the_real_cvm(tmp_path, config):
     assert mv is not None and cv is not None and mv.six == cv.six and mv.cvm_version == "0.6.0"
     assert set(cv.detail) == {f"file:{asps / n}" for n in NEEDED_ASPS} | {f"file:{real.cvm_binary}"}
     assert a.golden_provenance == [GoldenProvenance(source="protocol"),
-                                   GoldenProvenance(source="cert", ref=f"bundle/{c1.bid}", targets=list(CERT_SLOTS))]
+                                   GoldenProvenance(source="cert", ref=f"bundle/{c1.bid}", targets=["stack", "self", "version"]),
+                                   GoldenProvenance(source="cert", ref=f"bundle/{c1.bid}", targets=["in:term", "in:session", "in:manifest"])]
+    assert ledger.tx_of(f"bundle/{c1.bid}") < ledger.tx_of(f"bundle/{m.bid}")  # the reference predates the run
     # the CVM judged the six slots: six more goldenbytes_appr components, all passing
     six = [c for c in v.components if c.target_asp.startswith("cvm:")]
     assert len(six) == 6 and all(c.passed for c in six) and len(v.components) == 6 + 7  # + the outer signature's sig_appr

@@ -52,7 +52,8 @@ def remote_and_clone(tmp_path):
 @pytest.fixture
 def config(tmp_path, remote_and_clone):
     return LedgerConfig(state_dir=str(tmp_path / "state"), appraiser_id="ap-repo",
-                        verify_key_path=str(tmp_path / "none.pem"), evidence_repo=str(remote_and_clone[1]))
+                        verify_key_path=str(tmp_path / "none.pem"), evidence_repo=str(remote_and_clone[1]),
+                        certify="manual")  # canned plain-RUN packages: the uncertified flow
 
 
 STORE = "git:pybb-evidence"

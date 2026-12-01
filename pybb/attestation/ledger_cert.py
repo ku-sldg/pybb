@@ -339,58 +339,104 @@ def _blessed_view(ledger: Ledger, config: LedgerConfig, writer: Optional[str],
     return (key, v) if v is not None else None
 
 
+def stack_reference(ledger: Ledger, config: LedgerConfig, writer: str, protocol_id: str,
+                    before_tx: Optional[int] = None) -> Optional[Tuple[str, CertView, str]]:
+    """The SELFCERT a run's stack is judged against (plan T.3 / T.10.10):
+    the writer's latest blessing of a cert bundle for this protocol, else the
+    writer's latest cert bundle for this protocol — in both cases one recorded
+    BEFORE `before_tx` when given. Returns (ledger key for provenance, its
+    view, the cert bid), or None when no such SELFCERT exists."""
+    def early(bid: str) -> bool:
+        tx = ledger.tx_of(f"bundle/{bid}")
+        return before_tx is None or tx is None or tx < before_tx
+
+    for _tx, key, b in reversed(blessings(ledger)):
+        if b.appraiser_id != writer or not early(b.cert_bid):
+            continue
+        rec = ledger.get_record(f"bundle/{b.cert_bid}")
+        if isinstance(rec, BundleRecord) and rec.protocol_id == protocol_id:
+            v = cert_view_of(ledger, rec, config)
+            if v is not None:
+                return key, v, b.cert_bid
+    for tx, rec in reversed(cert_bundles(ledger, writer)):
+        if rec.protocol_id == protocol_id and (before_tx is None or tx < before_tx):
+            v = cert_view_of(ledger, rec, config)
+            if v is not None:
+                return f"bundle/{rec.key_id}", v, rec.key_id
+    return None
+
+
+def ensure_stack_reference(client: Any, lp: Any, ledger: Ledger, config: LedgerConfig, request: dict,
+                           archive: Any, constructor: str) -> Tuple[str, CertView, str]:
+    """BEFORE a certified run: the reference its stack will be judged against.
+    When this writer has no cert bundle for the protocol yet, the CVM
+    certifies itself now (`SELFCERT` over the run's own request), so that the
+    reference always predates the run it judges. Raises LedgerError when it
+    cannot be established."""
+    writer = config.appraiser_id or record_env(config)["appraiser_id"]
+    ref = stack_reference(ledger, config, writer, lp.protocol_id)
+    if ref is not None:
+        return ref
+    c = certify(client, lp, ledger, config, request, archive, constructor)
+    if not c:
+        raise LedgerError(c.error or "SELFCERT recorded nothing")
+    v = cert_view_of(ledger, c.bid, config)
+    if v is None:
+        raise LedgerError(f"cert bundle {c.bid} just written cannot be read back")
+    return f"bundle/{c.bid}", v, c.bid
+
+
+def _stack_prov(key: str) -> GoldenProvenance:
+    return GoldenProvenance(source="blessing" if key.startswith("blessing/") else "cert", ref=key,
+                            targets=list(STACK_SLOTS))
+
+
 def cert_goldens_for_run(client: Any, lp: Any, ledger: Ledger, config: LedgerConfig, request: dict,
-                         view: CertView, archive: Any, constructor: str
+                         view: CertView, archive: Any, constructor: str,
+                         reference: Tuple[str, CertView, str]
                          ) -> Tuple[Dict[str, str], List[GoldenProvenance], str]:
     """Expectations for a live appraisal of a certified measurement (plan T.3):
-    the input trio from the cert bundle registering this request (written now
-    if new, T.6); the stack trio from this writer's latest blessing when one
-    exists, else from that same cert bundle. Returns (goldens, provenance,
-    the registering cert bid)."""
-    cert = ensure_cert(client, lp, ledger, config, request, view, archive, constructor)
-    goldens = {k: cert.values.get(k, "") for k in CERT_SLOTS}
-    prov = [GoldenProvenance(source="cert", ref=f"bundle/{cert.bid}", targets=list(CERT_SLOTS))]
-    writer = config.appraiser_id or record_env(config)["appraiser_id"]
-    blessed = _blessed_view(ledger, config, writer, lp.protocol_id)
-    if blessed is not None:
-        key, bv = blessed
-        goldens.update({k: bv.values.get(k, "") for k in STACK_SLOTS})
-        prov = [GoldenProvenance(source="blessing", ref=key, targets=list(STACK_SLOTS)),
-                GoldenProvenance(source="cert", ref=f"bundle/{cert.bid}", targets=list(INPUT_SLOTS))]
-    return goldens, prov, cert.bid
+    the stack trio from `reference` (the SELFCERT established before the run
+    by `ensure_stack_reference`: a blessing, else the writer's earlier cert
+    bundle); the input trio from the cert bundle registering this request,
+    written now if new (T.6). Returns (goldens, provenance, the registering
+    cert bid). The run's own values are never the expectation."""
+    key, rv, _bid = reference
+    goldens = {k: rv.values.get(k, "") for k in STACK_SLOTS}
+    prov = [_stack_prov(key)]
+    reg = ensure_cert(client, lp, ledger, config, request, view, archive, constructor)
+    goldens.update({k: reg.values.get(k, "") for k in INPUT_SLOTS})
+    prov.append(GoldenProvenance(source="cert", ref=f"bundle/{reg.bid}", targets=list(INPUT_SLOTS)))
+    return goldens, prov, reg.bid
 
 
 def cert_goldens_for_stored(ledger: Ledger, config: LedgerConfig, target: BundleRecord, view: CertView,
                             against: Optional[str] = None) -> Tuple[Dict[str, str], List[GoldenProvenance]]:
     """Expectations for the six slots of a STORED certified package (plan T.7):
     all six from `against` (a `blessing/<bid>` key or a cert bid) when given;
-    else the stack trio from the target's writer's latest blessing and the
-    input trio from the cert bundle whose slots equal the target's; where no
-    reference exists, the package's own values (a self-consistency check,
-    provenance naming the target itself)."""
+    else the stack trio from the target writer's SELFCERT recorded BEFORE the
+    target (blessed preferred) and the input trio from the cert bundle
+    registering the target's inputs. Raises LedgerError when either is
+    missing: a package's own values are never its expectation."""
     if against:
         key, rv = cert_reference(ledger, config, target, against)
         return {k: rv.values.get(k, "") for k in CERT_SLOTS}, [
             GoldenProvenance(source="blessing" if key.startswith("blessing/") else "cert", ref=key,
                              targets=list(CERT_SLOTS))]
     writer = target.appraiser_id
-    goldens: Dict[str, str] = {}
-    prov: List[GoldenProvenance] = []
-    blessed = _blessed_view(ledger, config, writer, target.protocol_id)
-    if blessed is not None:
-        key, bv = blessed
-        goldens.update({k: bv.values.get(k, "") for k in STACK_SLOTS})
-        prov.append(GoldenProvenance(source="blessing", ref=key, targets=list(STACK_SLOTS)))
+    ref = stack_reference(ledger, config, writer, target.protocol_id, before_tx=ledger.tx_of(key_for(target)))
+    if ref is None:
+        raise LedgerError(f"no SELFCERT by {writer} for {target.protocol_id} recorded before bundle "
+                          f"{target.key_id[:16]}…: its stack cannot be judged (name --against to choose one)")
+    key, rv, _bid = ref
+    goldens = {k: rv.values.get(k, "") for k in STACK_SLOTS}
+    prov = [_stack_prov(key)]
     reg = find_cert(ledger, config, writer, view.six, INPUT_SLOTS)
-    if reg is not None:
-        rv = cert_view_of(ledger, reg, config)
-        rest = tuple(k for k in CERT_SLOTS if k not in goldens)
-        goldens.update({k: (rv.values.get(k, "") if rv else "") for k in rest})
-        prov.append(GoldenProvenance(source="cert", ref=f"bundle/{reg.key_id}", targets=list(rest)))
-    missing = [k for k in CERT_SLOTS if k not in goldens]
-    if missing:
-        goldens.update({k: view.values.get(k, "") for k in missing})
-        prov.append(GoldenProvenance(source="bundle", ref=f"bundle/{target.key_id}", targets=missing))
+    if reg is None:
+        raise LedgerError(f"no cert bundle by {writer} registers the inputs of bundle {target.key_id[:16]}…")
+    rv2 = cert_view_of(ledger, reg, config)
+    goldens.update({k: (rv2.values.get(k, "") if rv2 else "") for k in INPUT_SLOTS})
+    prov.append(GoldenProvenance(source="cert", ref=f"bundle/{reg.key_id}", targets=list(INPUT_SLOTS)))
     return goldens, prov
 
 

@@ -101,9 +101,10 @@ def test_certified_attest_writes_the_cert_bundle_once_and_judges_the_six_slots(p
     assert r.certified and r.cert_bid
     # requests went out certified; the appraisal's evidence carried goldens for every cvm:* event
     actions = [q["ACTION"] for q in client.requests]
-    # each certified run registers its configuration once (plan T.6): measure, then appraise
-    assert actions == [ACTION_RUN_CERTIFIED, ACTION_SELFCERT, ACTION_RUN_CERTIFIED, ACTION_SELFCERT]
+    # the SELFCERT the stack is judged against predates the run (T.10.10); the appraisal registers its own config
+    assert actions == [ACTION_SELFCERT, ACTION_RUN_CERTIFIED, ACTION_RUN_CERTIFIED, ACTION_SELFCERT]
     appraisal_req = client.requests[2]
+    assert ledger.tx_of(f"bundle/{r.cert_bid}") < ledger.tx_of(f"bundle/{r.bid}")  # the reference is earlier
     et = json.dumps(appraisal_req["EVIDENCE"][1])
     baseline = json.dumps(RAW["PAYLOAD"][1]).count("golden_b64")  # the protocol's own provisioned goldens
     assert et.count("golden_b64") == baseline + 6 and MISSING_GOLDEN_B64 not in et
@@ -123,7 +124,8 @@ def test_certified_attest_writes_the_cert_bundle_once_and_judges_the_six_slots(p
     assert c.role == "cert" and c.bid == c.response_sha256 and c.nonce is None
     assert c.protocol_id == proto.protocol_id and c.key_id == r.cert_bid and c.request is not None
     assert a.golden_provenance == [GoldenProvenance(source="protocol"),
-                                   GoldenProvenance(source="cert", ref=f"bundle/{c.bid}", targets=list(CERT_SLOTS))]
+                                   GoldenProvenance(source="cert", ref=f"bundle/{c.bid}", targets=["stack", "self", "version"]),
+                                   GoldenProvenance(source="cert", ref=f"bundle/{c.bid}", targets=["in:term", "in:session", "in:manifest"])]
     # a second run on the same installation writes no second cert bundle
     r2 = attest(_cert_client(asps, raw=_fresh(1), appr=_fresh_appr(1)), proto, ledger, config, archive=_archiver(tmp_path))
     assert r2.error == "" and r2.cert_bid == r.cert_bid and len(cert_bundles(ledger)) == 2
@@ -185,23 +187,23 @@ def test_blessing_moves_the_stack_goldens_and_a_rebuilt_asp_is_judged_against_it
     assert verify_cert(ledger, config, ledger.get(r3.bid)).stack_blessed_latest is True
 
 
-def test_stored_cert_goldens_prefer_blessing_then_registration_then_self(proto, config, tmp_path, asps):
+def test_stored_cert_goldens_prefer_blessing_then_earlier_selfcert_never_self(proto, config, tmp_path, asps):
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     client = _cert_client(asps)
     r = attest(client, proto, ledger, config, archive=_archiver(tmp_path))
     m = ledger.get(r.bid)
     view = cert_view_of(ledger, m, config)
     g, prov = cert_goldens_for_stored(ledger, config, m, view)
-    assert g == view.six and [p.source for p in prov] == ["cert"]  # registered, unblessed
+    assert g == view.six and [p.source for p in prov] == ["cert", "cert"]  # earlier SELFCERT (stack), registration (inputs)
     bless(ledger, config, r.cert_bid)
     g, prov = cert_goldens_for_stored(ledger, config, m, view)
     assert [p.source for p in prov] == ["blessing", "cert"] and g == view.six
     g, prov = cert_goldens_for_stored(ledger, config, m, view, against=r.cert_bid)
     assert prov == [GoldenProvenance(source="cert", ref=f"bundle/{r.cert_bid}", targets=list(CERT_SLOTS))]
-    # a foreign writer with nothing on the ledger: the package's own values, provenance naming itself
+    # a writer with no SELFCERT before the run: fail closed, never the package's own values
     foreign = m.model_copy(update={"appraiser_id": "ap-other"})
-    g, prov = cert_goldens_for_stored(ledger, config, foreign, view)
-    assert g == view.six and prov == [GoldenProvenance(source="bundle", ref=f"bundle/{m.bid}", targets=list(CERT_SLOTS))]
+    with pytest.raises(LedgerError, match="no SELFCERT by ap-other"):
+        cert_goldens_for_stored(ledger, config, foreign, view)
 
 
 def test_inject_cert_goldens_by_slot_name_and_fail_closed_on_unknown(proto, asps):
@@ -270,7 +272,7 @@ def test_measure_only_writes_the_cert_bundle_too(proto, config, tmp_path, asps):
     client = _cert_client(asps)
     r = measure(client, proto, ledger, config, archive=_archiver(tmp_path))
     assert r.error == "" and r.certified and r.cert_bid
-    assert [q["ACTION"] for q in client.requests] == [ACTION_RUN_CERTIFIED, ACTION_SELFCERT]
+    assert [q["ACTION"] for q in client.requests] == [ACTION_SELFCERT, ACTION_RUN_CERTIFIED]
     assert len(cert_bundles(ledger)) == 1 and ledger.get(r.bid).request is not None
 
 
@@ -313,7 +315,8 @@ def test_blessings_are_per_protocol_because_the_stack_is_the_manifests_asps(prot
     r = attest(_cert_client(asps, raw=_fresh(6), appr=_fresh_appr(6)), proto, ledger, config, archive=_archiver(tmp_path))
     assert r.error == "" and r.cert_bid != co.cert_bid
     a = ledger.get(r.appraisal_bid)
-    assert [g.source for g in a.golden_provenance] == ["protocol", "cert"]
+    assert [g.source for g in a.golden_provenance] == ["protocol", "cert", "cert"]
+    assert all(g.ref != f"bundle/{co.cert_bid}" for g in a.golden_provenance)  # never the other protocol's
     v = verify_cert(ledger, config, ledger.get(r.bid))
     # (the fake's two "protocols" share one request, so `other`'s cert also matches the inputs; equality is honest)
     assert v.stack_blessed_latest is None and r.cert_bid in v.input_certs and not v.blessed

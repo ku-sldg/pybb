@@ -652,13 +652,20 @@ def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerC
     """Shape `combined` (plan M.2): one run; P lifted from the hash branch.
     A certified combined run certifies the whole; the lifted measurement
     (pybb-assembled) carries no branch of its own, the appraisal does."""
-    from .ledger_cert import ensure_cert
+    from .ledger_cert import ensure_cert, ensure_stack_reference
 
     pid = protocol.protocol_id
     lp = shaped_protocol(protocol, "combined")
 
-    # 1. the one run; APPR judges M only, so no cert goldens are needed live
+    # 1. the one run; APPR judges M only, so no cert goldens are needed live — but the SELFCERT a
+    # later audit judges this run's stack against must predate it (plan T.10.10)
     req = combined_request(lp, action)
+    if action == ACTION_RUN_CERTIFIED:
+        try:
+            ensure_stack_reference(client, lp, ledger, config, combined_request(lp), archive, "combined")
+        except (LedgerError, OSError) as e:
+            out.error = f"certification reference unavailable: {e}"
+            return out
     try:
         resp = _run(client, lp, req)
     except Exception as e:
@@ -821,13 +828,19 @@ def measure(client: Any, protocol: Any, ledger: Ledger, config: LedgerConfig,
     certified run whose six slots match no cert bundle by this writer gets
     one written first (plan T.6).
     """
-    from .ledger_cert import certify_action, ensure_cert
+    from .ledger_cert import certify_action, ensure_cert, ensure_stack_reference
 
     pid = protocol.protocol_id
     out = LedgerMeasurement(protocol=pid)
     lp = ledger_protocol(protocol)
     action = certify_action(config, state, demand)
     out.certified = action == ACTION_RUN_CERTIFIED
+    if out.certified:  # the SELFCERT a later appraisal judges this run's stack against must predate it
+        try:
+            ensure_stack_reference(client, lp, ledger, config, measurement_request(lp), archive, "measure")
+        except (LedgerError, OSError) as e:
+            out.error = f"certification reference unavailable: {e}"
+            return out
     step = _measure_step(client, lp, pid, archive, request=measurement_request(lp, action))
     out.evidence_ref = step.ref
     if step.error:
@@ -860,10 +873,20 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
     over it, both bundles in one batch. If the appraisal half fails after a
     good measurement, the measurement bundle is committed alone with `error`
     set (plan N.4) and the outcome fails."""
-    from .ledger_cert import cert_goldens_for_run, inject_cert_goldens
+    from .ledger_cert import cert_goldens_for_run, ensure_stack_reference, inject_cert_goldens
 
     pid = protocol.protocol_id
     lp = ledger_protocol(protocol)
+
+    # 0. the SELFCERT this run's stack will be judged against must exist BEFORE the run (plan T.10.10):
+    # the protocol's blessing, else the writer's earlier cert bundle, else the CVM certifies itself now
+    reference = None
+    if action == ACTION_RUN_CERTIFIED:
+        try:
+            reference = ensure_stack_reference(client, lp, ledger, config, measurement_request(lp), archive, "measure")
+        except (LedgerError, OSError) as e:
+            out.error = f"certification reference unavailable: {e}"
+            return out
 
     # 1. measurement run -> raw signed package; assurance policy (plan B.7)
     step = _measure_step(client, lp, pid, archive, request=measurement_request(lp, action))
@@ -902,10 +925,10 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
     # bundle, the inputs against the registered one (written now if new, T.6).
     evidence = raw_payload
     cert_prov: List[GoldenProvenance] = []
-    if step.view is not None:
+    if step.view is not None and reference is not None:
         try:
             goldens, cert_prov, out.cert_bid = cert_goldens_for_run(client, lp, ledger, config, req1, step.view,
-                                                                    archive, "measure")
+                                                                    archive, "measure", reference)
         except (LedgerError, OSError) as e:
             return measurement_only(f"certification reference unavailable: {e}")
         evidence = [raw_payload[0], inject_cert_goldens(raw_payload[1], goldens)]
@@ -1165,7 +1188,11 @@ def appraise_bundle(client: Any, protocol: Any, ledger: Ledger, config: LedgerCo
     cert_prov: List[GoldenProvenance] = []
     evidence = payload
     if view is not None:
-        goldens, cert_prov = cert_goldens_for_stored(ledger, config, target, view, against)
+        try:
+            goldens, cert_prov = cert_goldens_for_stored(ledger, config, target, view, against)
+        except LedgerError as e:
+            rep.error = str(e)
+            return rep
         evidence = [payload[0], inject_cert_goldens(payload[1], goldens)]
     req = appraisal_request(ap, evidence, action)
     try:
@@ -1366,7 +1393,11 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
     view = split_certified(appr_payload, session)
     cert_prov: List[GoldenProvenance] = []
     if view is not None:  # the appraisal package's own certification branch (plan T.7)
-        goldens, cert_prov = cert_goldens_for_stored(ledger, config, target, view, against)
+        try:
+            goldens, cert_prov = cert_goldens_for_stored(ledger, config, target, view, against)
+        except LedgerError as e:
+            rep.error = str(e)
+            return rep
         et = inject_cert_goldens(et, goldens)
     evidence = [appr_payload[0], et]
     ap = lp.model_copy(update={"session": session, "manifest": audit_manifest(protocol.manifest)})

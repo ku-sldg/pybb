@@ -72,8 +72,10 @@ def proto() -> ProtocolDir:
 
 @pytest.fixture
 def config(tmp_path) -> LedgerConfig:
+    # the canned client serves plain RUN packages: these tests exercise the uncertified flow (plan T.5 `manual`);
+    # certification over the same packages is tests/test_ledger_cert.py
     return LedgerConfig(state_dir=str(tmp_path / "state"), appraiser_id="ap-test", evidence_repo="",
-                        verify_key_path=str(tmp_path / "no-such-key.pem"))
+                        verify_key_path=str(tmp_path / "no-such-key.pem"), certify="manual")
 
 
 # ── terms and sessions ───────────────────────────────────────────────────────

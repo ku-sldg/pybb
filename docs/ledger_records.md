@@ -112,13 +112,17 @@ the same way. Runs carry **no pointer** to their context.
 
 The appraisal run takes the measurement's whole `PAYLOAD` as initial
 evidence, so `APPR` judges the measurement's six certification slots beside
-its measurements. The expectations (plan T.3): the input trio (`in:*`) from
-the cert bundle registering this request, written first when new; the stack
-trio (`stack`, `self`, `version`) from this writer's latest blessing when one
-exists, else from that same cert bundle. "This run was made on the blessed
-stack under the registered inputs" is therefore a CVM verdict on the ledger,
-and a rebuilt ASP binary fails the next run's `cvm:stack` slot until the new
-cert bundle is blessed.
+its measurements. The expectations (plan T.3, T.10.10): the stack trio
+(`stack`, `self`, `version`) from a `SELFCERT` recorded **before** the run —
+this writer's blessing for the protocol, else its earlier cert bundle, else
+one the CVM makes immediately before the measurement run; the input trio
+(`in:*`) from the cert bundle registering this request, written after the
+run when new. "This run used the stack an earlier SELFCERT described, on
+registered inputs" is therefore a CVM verdict on the ledger. A package's own
+values are never its expectation: a stored package whose writer has no
+earlier SELFCERT fails closed unless `--against` names one. A rebuilt ASP
+binary fails the next run's `cvm:stack` slot until the new cert bundle is
+blessed.
 
 ### What a reader derives (plan T.7)
 
