@@ -305,7 +305,7 @@ def test_appraise_bundle_records_another_appraisal_of_the_measurement(proto, con
     audit = of_m[1]
     assert audit.inputs[0].bid == live.bid and audit.inputs[0].binding_hash == ledger.get(live.bid).rawev_sha256
     assert audit.golden_provenance == [GoldenProvenance(source="protocol")]
-    assert audit.session_sha256 == of_m[0].session_sha256  # same policy: a reader compares the two verdicts
+    assert audit.request.session == of_m[0].request.session  # same policy (plan T.2: the archived session is the pin)
     # the same canned appraiser nonce again: refused as a duplicate
     again = appraise_bundle(CannedClient(appr=_distinct_appraisal(7)), proto, ledger, config, live.bid)
     assert "duplicate" in again.error and not again
@@ -317,7 +317,7 @@ def test_appraise_bundle_records_another_appraisal_of_the_measurement(proto, con
                            session_override=session)
     assert rep2.error == ""
     other = ledger.get(rep2.appraisal_bid)
-    assert other.session_sha256 != audit.session_sha256  # the policy is the pin, not a label
+    assert other.request.session.blob_sha256 != audit.request.session.blob_sha256  # the policy is the pin, not a label
 
 
 def test_appraise_bundle_fails_closed_on_unknown_bundle_and_wrong_protocol(proto, config, tmp_path):

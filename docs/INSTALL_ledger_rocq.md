@@ -149,36 +149,28 @@ Before the first run, record what your runs will run on. Both commands
 run the CVM once over live files and commit unconditionally; pybb never
 does this on its own (plan section O).
 
-The installation — the CVM binary, the verified summarizer, the verifying
-key, every executable in asp-libs' `target/release`, and how pybb invokes
-the CVM — becomes a signed `stack` bundle, and `--bless` records your
-approval of it:
+The CVM certifies itself: a `SELFCERT` request makes it digest its own
+executable, every ASP binary the manifest names, and the term, session and
+manifest it parsed, and sign the result. That package becomes a `cert`
+bundle, and `--bless` records your approval of it:
 
 ```bash
-.venv/bin/python examples/ledger_context.py measure stack --bless --note "fresh install"
-```
-
-Each protocol's exact inputs (the term, session and manifest pybb hands the
-CVM, for every term constructor) become one `config` bundle per protocol:
-
-```bash
-.venv/bin/python examples/ledger_context.py measure config temp_control_rocq_model temp_control_rocq_contracts temp_control_rocq_verification
+.venv/bin/python examples/ledger_cert.py certify temp_control_rocq_model temp_control_rocq_contracts temp_control_rocq_verification --bless --note "fresh install"
 ```
 
 (`--all` does every protocol under `tests/fixtures/`.) List what you have:
 
 ```bash
-.venv/bin/python examples/ledger_context.py list
+.venv/bin/python examples/ledger_cert.py list
 ```
 
-Repeat `measure stack` after rebuilding asp-libs or the CVM (then `audit`
-and `bless` the new bundle, step 7), and `measure config <protocol>` after
-editing or re-provisioning a protocol. Nothing reminds you; the ledger
-shows afterwards which runs happened under an unmeasured configuration. If
-you would rather pybb re-measure for you, set the refresh policy
-(`LedgerConfig.context.refresh`: `every_episode`, `every_run` or
-`max_age:<seconds>`); every run's claim records which policy was in force
-and what it re-measured.
+Every run is itself certified (`RUN_CERTIFIED`): the CVM wraps pybb's term
+in the same six-slot branch, and the live appraisal judges those slots
+against the blessed stack and the registered inputs. A run whose slots
+match no cert bundle registers one on its own, so nothing here needs
+repeating except `bless` after you rebuild asp-libs or the CVM (step 7).
+If you would rather certify fewer runs, set the policy
+(`LedgerConfig.certify`: `episode`, `manual` or `interval:<seconds>`).
 
 ## 5. Run the Rocq scenario under the ledger
 
@@ -222,12 +214,12 @@ through where the scene takes driver flags.
 
 ## 6. Read the ledger
 
-For the newest verification measurement, what a reader derives — your
-stack bundle and whether it is blessed, the config bundle in force, and
-whether the run's term/session/manifest hashes match that config:
+For the newest verification measurement, the six values the CVM certified
+and the cert bundles they equal — the stack (blessed or not) and the
+registered inputs:
 
 ```bash
-.venv/bin/python examples/ledger_context.py show --latest temp_control_rocq_verification
+.venv/bin/python examples/ledger_cert.py show --latest temp_control_rocq_verification
 ```
 
 The bundle graph — the measurement, every appraisal recorded over it, the
@@ -255,25 +247,22 @@ immuclient login pybb && immuclient use pybb2 && immuclient scan --prefix bundle
 immuclient query "SELECT key, role, passed, created_at FROM attestation_records WHERE kind = 'bundle' ORDER BY created_at"
 ```
 
-## 7. Audit the context itself
+## 7. Audit a cert bundle, bless a rebuilt stack
 
-A stack bundle is judged inside the CVM against the goldens of a blessing
-(the latest, or `--against blessing/<bid>`); a config bundle against the
-hashes of the files it archived. Take the bundle ids from `list`:
-
-```bash
-.venv/bin/python examples/ledger_context.py audit <stack bid>
-```
+A cert bundle is judged inside the CVM against a blessing (the latest, or
+`--against blessing/<bid>`): every one of its slots, binary by binary. Take
+the bundle ids from `list`:
 
 ```bash
-.venv/bin/python examples/ledger_context.py audit <config bid>
+.venv/bin/python examples/ledger_cert.py audit <cert bid>
 ```
 
-After a rebuild the sequence is: `measure stack` (new bundle S2), `audit
-S2` (fails on the rebuilt targets against the old blessing — that failing
-appraisal stays on the ledger), review, `bless S2`, `audit S2` again
-(passes). Runs between the rebuild and the new measurement derive the old
-stack bundle, which is the honest record.
+After a rebuild the sequence is: run once (the first certified run writes
+the new cert bundle C2 and its appraisal fails on `cvm:stack` against the
+old blessing — that failing verdict stays on the ledger), `audit C2` (shows
+which binaries changed), review, `bless C2`, run again (passes). Runs
+between the rebuild and the blessing carry the new stack digest and say
+so; nothing is inferred from order.
 
 ## 8. Optional: your own evidence repository
 
@@ -321,14 +310,14 @@ holds.
 
 ## Troubleshooting
 
-- **`readiness: FAIL` with "no stack bundle for this writer"** or **"no
+- **`readiness: FAIL` with "no cert bundle for this writer"** or **"no
   blessing"**: step 4 was skipped, or you are writing with a different
-  `appraiser_id` (a different `~/.pybb`). Measure and bless the stack.
-- **`show` says `inputs stale`**: the protocol's inputs changed after the
-  last `measure config` (an edit, a re-provisioning). Run `measure config
-  <protocol>`; the run that was stale stays stale, truthfully.
-- **`show` says `none` for a run**: it was recorded before any stack or
-  config bundle from this writer existed.
+  `appraiser_id` (a different `~/.pybb`). Certify and bless.
+- **a run fails on `cvm:stack` only**: a binary changed since the blessed
+  cert bundle. `ledger_cert.py audit <new cert bid>` names it; bless the
+  new bundle if the change was yours.
+- **`show` says `not certified`**: the run was made under policy `manual`
+  (or before the feature); its context is inferred from writer and order.
 - **`duplicate nonce`**: the same package was submitted twice; nothing is
   recorded. A fresh run is a fresh nonce.
 - **`ledger commit failed`** with a connection error: the service is down

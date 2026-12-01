@@ -125,7 +125,7 @@ def test_canonical_json_is_order_independent_and_compact():
 def test_envelope_uses_schema_alias_omits_none_and_preserves_unknown_fields():
     m = _measurement_bundle()
     d = m.to_dict()
-    assert d["schema"] == "pybb-ledger/v2" and "schema_version" not in d
+    assert d["schema"] == "pybb-ledger/v3" and "schema_version" not in d
     assert "verdict" not in d and "inputs" not in d and "golden_provenance" not in d  # None omitted
     rec = parse_record({**d, "future_field": {"kept": True}})
     assert isinstance(rec, BundleRecord) and rec.to_dict()["future_field"] == {"kept": True}

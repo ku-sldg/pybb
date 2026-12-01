@@ -8,12 +8,12 @@ from .client import (
     ProtocolDir,
 )
 from .ledger_immudb import ImmudbLedger
-from .ledger_context import (
-    ContextMeasurement,
+from .ledger_cert import (
+    CertResult,
+    CertVerification,
     bless,
-    derive_context,
-    measure_config,
-    measure_stack,
+    certify,
+    verify_cert,
 )
 from .ledger_repo import (
     EvidenceRepo,
@@ -132,11 +132,11 @@ from .summary import trust_summary
 
 __all__ = [
     "ImmudbLedger",
-    "ContextMeasurement",
+    "CertResult",
+    "CertVerification",
     "bless",
-    "derive_context",
-    "measure_config",
-    "measure_stack",
+    "certify",
+    "verify_cert",
     "EvidenceRepo",
     "record_provision_bundles",
     "push_archive",

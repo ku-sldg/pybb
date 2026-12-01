@@ -14,10 +14,9 @@ audit are positions in the chain, and each appraisal's `golden_provenance`
 says where its goldens came from. A measurement bundle is judged by the
 protocol's companions (or by --session, a different policy); an appraisal bundle is
 judged inside the CVM (its signature, appraiser nonce and binding); a
-`stack` or `config` bundle is judged against a blessing's goldens or the
-hashes of its archived files (--against picks the blessing). Beside every
-run bundle the graph shows the stack and configuration in force, derived
-from the same writer's earlier records (docs/ledger_plan.md O.7).
+`cert` bundle is judged against a blessing (--against picks it). Beside
+every bundle the graph shows the six slots the CVM certified and the cert
+bundles they equal (docs/ledger_plan.md T.7).
 
 Backend: --ledger FILE for a FileLedger, otherwise immudb from the
 environment (PYBB_IMMUDB_USER / PYBB_IMMUDB_PASSWORD, host 127.0.0.1:3322,
@@ -32,7 +31,7 @@ from pathlib import Path
 
 from pybb.attestation import CvmSubprocessClient, FileLedger, ProtocolDir
 from pybb.attestation.ledger import LedgerConfig
-from pybb.attestation.ledger_context import derive_context, verify_claim
+from pybb.attestation.ledger_cert import cert_view_of, verify_cert
 from pybb.attestation.ledger_runs import appraise_bundle, archiver
 
 REPO = Path(__file__).parent.parent
@@ -63,7 +62,7 @@ def tx(ledger, key: str) -> str:
     return f"  [tx {t}]" if t is not None else ""
 
 
-def show_bundle(ledger, bid: str, indent: str = "") -> None:
+def show_bundle(ledger, bid: str, indent: str = "", config=None) -> None:
     b = ledger.get(bid)
     key = f"bundle/{b.key_id}"
     print(f"{indent}{key}{tx(ledger, key)}")
@@ -74,22 +73,20 @@ def show_bundle(ledger, bid: str, indent: str = "") -> None:
         print(f"{indent}  location {loc.store}: {loc.path}")
     for i in b.inputs or []:
         print(f"{indent}  input {i.bid[:16]}…  binding_hash {(i.binding_hash or '')[:16]}…")
-    if b.role in ("stack", "config"):
-        info = b.stack or b.config
-        extra = f" executables={b.stack.executables} plc={b.stack.plc}" if b.stack else \
-            f" constructors={len(b.config.constructors)} files={len(b.config.files)}"
-        blessing = ledger.blessing_of(b.key_id) if b.role == "stack" else None
-        print(f"{indent}  {b.role}:{extra}{'  blessed: ' + blessing.created_at if blessing else ''}")
+    view = cert_view_of(ledger, b, config)
+    if view is None:
+        print(f"{indent}  certified: no")
     else:
-        d = derive_context(ledger, b)
-        print(f"{indent}  context: stack={d.stack_bid[:16] + '…' if d.stack_bid else '-'} ({d.stack_status}) "
-              f"config={d.config_bid[:16] + '…' if d.config_bid else '-'} inputs={d.status}"
-              f"{' via ' + d.constructor if d.constructor else ''}"
-              f"{' pins=' + str(d.pins) if d.status == 'stale' else ''}")
-        if b.claim is not None and (b.claim.stack_bid or b.claim.config_bid):
-            v = verify_claim(ledger, b)
-            print(f"{indent}  claim: stack={b.claim.stack_bid[:16]}… config={b.claim.config_bid[:16]}… "
-                  f"fresh={b.claim.fresh} policy={b.claim.policy} check={'consistent' if v else 'PROBLEMS ' + '; '.join(v.problems)}")
+        print(f"{indent}  certified: cvm={view.cvm_version} stack={view.values.get('stack', '')[:16]}… "
+              f"self={view.values.get('self', '')[:16]}… inputs={[view.values.get(k, '')[:8] for k in ('in:term', 'in:session', 'in:manifest')]}"
+              f"{'  binaries=' + str(len(view.detail)) if view.detail else ''}")
+    if b.role == "cert":
+        blessing = ledger.blessing_of(b.key_id)
+        print(f"{indent}  cert: constructor={b.constructor or '-'}{'  blessed: ' + blessing.created_at if blessing else ''}")
+    elif view is not None:
+        v = verify_cert(ledger, config, b)
+        print(f"{indent}  cert check: {'ok' if v else 'PROBLEMS ' + '; '.join(v.problems)} "
+              f"stack_certs={len(v.stack_certs)} input_certs={len(v.input_certs)} blessed={v.blessed}")
     if b.verdict is not None:
         v = b.verdict
         print(f"{indent}  verdict: passed={v.passed} components={v.components_total} "
@@ -100,7 +97,7 @@ def show_bundle(ledger, bid: str, indent: str = "") -> None:
         for f in v.failing:
             print(f"{indent}    FAIL {f.targ_id} ({f.appr_asp}): {f.reason}")
     for a in ledger.appraisals_of(b.key_id):
-        show_bundle(ledger, a.key_id, indent + "    ")
+        show_bundle(ledger, a.key_id, indent + "    ", config)
 
 
 def main() -> int:
@@ -111,7 +108,7 @@ def main() -> int:
     ap.add_argument("--ledger", help="FileLedger path (default: immudb from the environment)")
     ap.add_argument("--archive-dir", default=str(REPO / "evidence"),
                     help="where the new appraisal package is archived (default: evidence/)")
-    ap.add_argument("--against", help="stack audits: the blessing key (or stack bid) whose goldens to judge against")
+    ap.add_argument("--against", help="the blessing key (or cert bid) whose certified values to judge against")
     ap.add_argument("--no-run", action="store_true", help="show the graph only; run nothing")
     args = ap.parse_args()
 
@@ -120,13 +117,13 @@ def main() -> int:
     bid = args.bid or (latest_bid(ledger, args.latest) if args.latest else None)
     if not bid:
         ap.error("give a bid or --latest PROTOCOL_ID")
-    show_bundle(ledger, bid)
+    show_bundle(ledger, bid, config=config)
     if args.no_run:
         return 0
 
     target = ledger.get(bid)
     protocol = None
-    if target.role not in ("stack", "config"):  # context bundles bring their own protocol
+    if target.role != "cert":  # cert bundles need no protocol
         proto_dir = FIXTURES / target.protocol_id
         if not (proto_dir / "session.json").is_file():
             sys.exit(f"no protocol dir at {proto_dir}")

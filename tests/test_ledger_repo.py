@@ -106,7 +106,9 @@ def test_bundles_state_their_remote_locations_at_commit(tmp_path, config):
     assert m.blob.locations[1].path == f"blobs/{m.blob.blob_sha256}.json.gz"
     a = ledger.get(r1.appraisal_bid)
     assert a.verdict.components_blob.locations[1] == Location(store=STORE, path=f"blobs/{a.verdict.components_blob.blob_sha256}.json.gz")
-    assert len(stated_blobs(ledger, STORE)) == 6  # 2 runs x (measurement, appraisal, components)
+    # 2 runs x (measurement, appraisal, components) + the requests as sent (plan T.2): two distinct terms
+    # (measure, appraise), one session, one manifest, deduplicated by hash
+    assert len(stated_blobs(ledger, STORE)) == 10
     assert stated_blobs(ledger, "github:nobody/nothing") == []
 
 
@@ -115,16 +117,18 @@ def test_push_archive_mirrors_blobs_records_journal_state_and_writes_a_mirror_re
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     proto, r1, r2 = _two_runs(ledger, config, tmp_path / "evidence")
     repo = EvidenceRepo(clone)
-    assert len(pending_blobs(ledger, repo)) == 6
+    assert len(pending_blobs(ledger, repo)) == 10
 
     rep = push_archive(ledger, repo, config)
     assert rep.problems == [], rep.problems
-    assert rep.committed and rep.pushed and len(rep.blobs) == 6 and rep.store == STORE
+    assert rep.committed and rep.pushed and len(rep.blobs) == 10 and rep.store == STORE  # packages, components, request files
     assert rep.journal_from_tx == 1 and rep.journal_to_tx == 2 and rep.state_tx == 2
     assert rep.mirror_key == "mirror/git-pybb-evidence/000000000002"
 
     # layout
-    assert sorted(p.name for p in (clone / "blobs").iterdir()) == sorted(f"{b}.json.gz" for b in rep.blobs)
+    stated = {b.blob_sha256: b.encoding for b in stated_blobs(ledger, STORE)}
+    assert sorted(p.name for p in (clone / "blobs").iterdir()) == sorted(
+        f"{b}{'.json.gz' if stated[b].startswith('gzip') else '.json'}" for b in rep.blobs)  # request files are plain json
     assert (clone / f"ledger/bundles/{r1.bid}.json").is_file()
     assert (clone / f"ledger/bundles/{r1.appraisal_bid}.json").is_file()
     assert (clone / f"ledger/judged_by/{r1.bid}/{r1.appraisal_bid}.json").is_file()
@@ -141,7 +145,7 @@ def test_push_archive_mirrors_blobs_records_journal_state_and_writes_a_mirror_re
 
     # the mirror record witnesses the push
     mir = ledger.latest_mirror(STORE)
-    assert mir is not None and mir.commit == rep.commit and mir.state_tx == 2 and mir.blobs == 6
+    assert mir is not None and mir.commit == rep.commit and mir.state_tx == 2 and mir.blobs == 10
     assert mir.journal_from_tx == 1 and mir.journal_to_tx == 2 and mir.skipped == [] and mir.repo == "pybb-evidence"
     assert mir.state_hash == json.loads(states[0].read_text())["tx_hash_hex"]
     assert pending_blobs(ledger, repo) == []
@@ -155,7 +159,7 @@ def test_push_archive_mirrors_blobs_records_journal_state_and_writes_a_mirror_re
     # reconcile: nothing pending, remote blobs verify, live state consistent
     rec = reconcile(ledger, repo, verify_all=True)
     assert rec, rec.problems
-    assert rec.verified_remote == 6 and rec.state_ok and rec.last_mirror.state_tx == 3  # the head at push 2
+    assert rec.verified_remote == 10 and rec.state_ok and rec.last_mirror.state_tx == 3  # the head at push 2
 
 
 def test_remote_location_serves_when_local_archive_is_gone(tmp_path, config, remote_and_clone, monkeypatch):
@@ -183,13 +187,13 @@ def test_reconcile_flags_backlog_rollback_and_skipped_blobs(tmp_path, config, re
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     _proto, r1, _r2 = _two_runs(ledger, config, tmp_path / "evidence")
     repo = EvidenceRepo(clone)
-    assert len(reconcile(ledger, repo).pending) == 6
+    assert len(reconcile(ledger, repo).pending) == 10
     # a blob whose local bytes are gone is skipped and named in the mirror record
     Path(r1.components_ref).unlink()
     rep = push_archive(ledger, repo, config)
-    assert len(rep.blobs) == 5 and len(rep.skipped) == 1 and rep.problems
+    assert len(rep.blobs) == 9 and len(rep.skipped) == 1 and rep.problems
     mir = ledger.latest_mirror(STORE)
-    assert mir.blobs == 5 and mir.skipped[0]["reason"] == "local bytes missing"
+    assert mir.blobs == 9 and mir.skipped[0]["reason"] == "local bytes missing"
     rec = reconcile(ledger, repo)
     assert len(rec.pending) == 1 and rec.pending[0].part == "components"
     # simulate a rolled-back ledger: a fresh, shorter ledger file

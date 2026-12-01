@@ -5,7 +5,9 @@ attestation entry via StartAttestationKS; readiness failure escalates as a
 configuration failure and attestation never begins.
 """
 
+import json
 import pytest
+from pathlib import Path
 
 import base64
 
@@ -231,33 +233,37 @@ def test_ledger_readiness_requires_the_ledger_asps(tmp_path):
 
 
 def test_ledger_readiness_reports_this_writers_stack_evidence(tmp_path):
-    """Plan O.10: with a ledger, readiness needs a stack bundle and a blessing
-    from this writer (problems), and reports the latest stack bundle's
-    blessing and audit state (information)."""
+    """Plan O.10 / T: with a ledger, readiness needs a cert bundle and a
+    blessing from this writer (problems), and reports the latest cert
+    bundle's blessing and audit state (information)."""
     from pybb.attestation import FileLedger
-    from pybb.attestation.ledger_context import bless, measure_stack
-    from test_ledger_context import ContextClient
+    from pybb.attestation.ledger_cert import bless, certify
+    from pybb.attestation.ledger_runs import ledger_protocol, measurement_request
+    from cert_fakes import CertClient
+    from test_ledger_runs import CannedClient
 
     cfg = _ledger_cfg(tmp_path)
     protos = {"l1": _sig_protocol()}
     cvm = _config(tmp_path, LEDGER_ASPS)
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     r = make_readiness_predicate(protos, cvm, ledger_config=cfg, ledger=ledger)(readiness_request(["l1"]))
-    assert not r and any("no stack bundle for this writer" in p for p in r.problems)
+    assert not r and any("no cert bundle for this writer" in p for p in r.problems)
 
-    fake = type("Cvm", (), {})()
-    fake.cvm_binary, fake.asp_bin, fake.log_level, fake.timeout_s, fake.path_prepend = \
-        str(cvm.cvm_binary), str(cvm.asp_bin), "Info", 10, []
-    m = measure_stack(ContextClient(), ledger, cfg, cvm_config=fake, summarizer_bin=str(cvm.cvm_binary))
+    asps = sorted(str(p) for p in Path(cvm.asp_bin).iterdir())
+    typed = json.loads(json.dumps(protos["l1"].session))  # a SELFCERT package is signed: the session types sig
+    typed.setdefault("Session_Context", {}).setdefault("ASP_Types", {})["sig"] = {
+        "FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "ALL"}, "ATTRS": []}
+    lp = ledger_protocol(protos["l1"].model_copy(update={"session": typed}))
+    m = certify(CertClient(CannedClient(), asps), lp, ledger, cfg, measurement_request(lp), constructor="measure")
     assert m, m.error
     r = make_readiness_predicate(protos, cvm, ledger_config=cfg, ledger=ledger)(readiness_request(["l1"]))
     assert not r and any("no blessing for this writer" in p for p in r.problems)
-    assert r.context["stack_bid"] == m.bid
+    assert r.context["cert_bid"] == m.bid
 
     bless(ledger, cfg, m.bid)
     r = make_readiness_predicate(protos, cvm, ledger_config=cfg, ledger=ledger)(readiness_request(["l1"]))
     assert r, r.problems
-    assert r.context == {"stack_bid": m.bid, "blessing_key": f"blessing/{m.bid}",
-                         "latest_stack_blessed": "true", "stack_audit": "none"}
+    assert r.context == {"cert_bid": m.bid, "blessing_key": f"blessing/{m.bid}",
+                         "latest_cert_blessed": "true", "cert_audit": "none"}
     # without a ledger handle nothing about the stack is checked
     assert make_readiness_predicate(protos, cvm, ledger_config=cfg)(readiness_request(["l1"]))

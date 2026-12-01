@@ -65,14 +65,13 @@ def attestation_request(protocol_id: str) -> dict:
     return {"protocol": protocol_id}
 
 
-def ledger_request(bid: str, fresh_context: bool = False) -> dict:
+def ledger_request(bid: str, certify: bool = False) -> dict:
     """A measurement asking the attestation predicate to appraise the
-    ledger-held bundle `bid` again (an audit rung). `fresh_context=True`
-    demands that the stack and this protocol's config be re-measured first
-    (plan P.4, on demand)."""
+    ledger-held bundle `bid` again (an audit rung). `certify=True` asks the
+    CVM to certify the appraisal run whatever the policy (plan T.5)."""
     req = {"ledger_bundle": bid}
-    if fresh_context:
-        req["context"] = "fresh"
+    if certify:
+        req["certify"] = True
     return req
 
 
@@ -159,7 +158,7 @@ def make_attestation_predicate(
     if ledger is not None and ledger_config is None:
         ledger_config = LedgerConfig()
     cache: Dict[str, Appraised] = {}
-    refresh_state: dict = {}  # plan P.4: `every_episode` refreshes once per predicate instance
+    cert_state: dict = {}  # plan T.5: `episode` certifies once per predicate instance
     if archive_dir is None:
         def _archive(response: Any, protocol_id: str, kind: str = "response") -> str:
             return ""
@@ -173,10 +172,10 @@ def make_attestation_predicate(
         if key not in cache:
             if measurement.get("ledger_bundle") or measurement.get("ledger_nonce"):
                 cache[key] = _audit_ledger(client, protocols, measurement, _archive,
-                                           ledger, ledger_config, refresh_state)
+                                           ledger, ledger_config, cert_state)
             elif ledger is not None:
                 cache[key] = _attest_ledger(client, protocols, measurement, _archive,
-                                            ledger, ledger_config, refresh_state)
+                                            ledger, ledger_config, cert_state)
             else:
                 cache[key] = _attest(client, protocols, measurement, _archive)
         return cache[key]
@@ -209,7 +208,7 @@ def make_measurement_predicate(
     if ledger is not None and ledger_config is None:
         ledger_config = LedgerConfig()
     cache: Dict[str, Measured] = {}
-    refresh_state: dict = {}
+    cert_state: dict = {}
     if archive_dir is None:
         def _archive(response: Any, protocol_id: str, kind: str = "response") -> str:
             return ""
@@ -222,7 +221,7 @@ def make_measurement_predicate(
         key = json.dumps(measurement, sort_keys=True)
         if key not in cache:
             cache[key] = _measure_ledger(client, protocols, measurement, _archive, ledger, ledger_config,
-                                         refresh_state)
+                                         cert_state)
         return cache[key]
 
     def forget(measurement: dict) -> None:
@@ -232,14 +231,10 @@ def make_measurement_predicate(
     return predicate
 
 
-def _refresh(client: Any, protocol: Any, measurement: dict, archive: Any, ledger: Any, config: Any,
-             state: dict) -> str:
-    """Plan P.4: carry out the refresh policy (and a run's own demand,
-    `"context": "fresh"`) before the run; returns the claim's `fresh` label."""
-    from .ledger_context import refresh_if_due
-
-    return refresh_if_due(client, protocol, ledger, config, state,
-                          demand=measurement.get("context") == "fresh", archive=archive)
+def _demand(measurement: dict) -> bool:
+    """A run asking for certification regardless of policy (plan T.5):
+    `{"certify": true}` on a measurement or `ledger_request(bid, certify=True)`."""
+    return bool(measurement.get("certify"))
 
 
 def _measure_ledger(client: Any, protocols: Dict[str, Any], measurement: dict, archive: Any,
@@ -252,11 +247,7 @@ def _measure_ledger(client: Any, protocols: Dict[str, Any], measurement: dict, a
         return Measured(protocol=protocol_id, error=f"unknown protocol '{protocol_id}'")
     if ledger is None:
         return Measured(protocol=protocol_id, error="measurement-only recording needs a ledger")
-    try:
-        fresh = _refresh(client, protocol, measurement, archive, ledger, config, state if state is not None else {})
-    except Exception as e:
-        return Measured(protocol=protocol_id, error=f"context refresh failed: {e}")
-    r = measure(client, protocol, ledger, config, archive=archive, fresh=fresh)
+    r = measure(client, protocol, ledger, config, archive=archive, state=state, demand=_demand(measurement))
     return Measured(protocol=protocol_id, bid=r.bid, ledger_ref=r.ledger_ref, evidence_ref=r.evidence_ref,
                     assurance=r.assurance, error=r.error)
 
@@ -288,10 +279,10 @@ def _attest(client: Any, protocols: Dict[str, Any], measurement: dict,
 
 def _attest_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,
                    archive: Any, ledger: Any, config: Any, state: Optional[dict] = None) -> Appraised:
-    """The nonce'd two-run flow (ledger_runs.attest) as an Appraised. Runs
-    carry no pointer to their context; they carry the writer's CLAIM of it,
-    measured into the run's branch (plan P.2/P.3), refreshed first when the
-    policy or the measurement (`"context": "fresh"`) says so (P.4)."""
+    """The nonce'd two-run flow (ledger_runs.attest) as an Appraised. Under
+    the certification policy (or a measurement's own `"certify": true`) the
+    CVM certifies both runs and the live appraisal judges the measurement's
+    six certification slots (plan T)."""
     from .ledger_runs import attest
 
     protocol_id = measurement.get("protocol", "")
@@ -299,11 +290,7 @@ def _attest_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,
     if protocol is None:
         return Appraised(protocol=protocol_id, passed=False,
                        error=f"unknown protocol '{protocol_id}'")
-    try:
-        fresh = _refresh(client, protocol, measurement, archive, ledger, config, state if state is not None else {})
-    except Exception as e:
-        return Appraised(protocol=protocol_id, passed=False, error=f"context refresh failed: {e}")
-    r = attest(client, protocol, ledger, config, archive=archive, fresh=fresh)
+    r = attest(client, protocol, ledger, config, archive=archive, state=state, demand=_demand(measurement))
     return Appraised(protocol=protocol_id, passed=r.passed, components=r.components,
                    error=r.error, evidence_ref=r.evidence_ref, appraisal_ref=r.appraisal_ref,
                    components_ref=r.components_ref, bid=r.bid, ledger_ref=r.ledger_ref)
@@ -330,11 +317,7 @@ def _audit_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,
     if protocol is None:
         return Appraised(protocol=protocol_id, passed=False, bid=bid,
                        error=f"unknown protocol '{protocol_id}' for ledger bundle {bid}")
-    try:
-        fresh = _refresh(client, protocol, measurement, archive, ledger, config, state if state is not None else {})
-    except Exception as e:
-        return Appraised(protocol=protocol_id, passed=False, bid=bid, error=f"context refresh failed: {e}")
-    rep = appraise_bundle(client, protocol, ledger, config, bid, archive=archive, fresh=fresh)
+    rep = appraise_bundle(client, protocol, ledger, config, bid, archive=archive, demand=_demand(measurement))
     error = rep.error
     local = next((l.path for l in target.blob.locations if l.store == "local"), "")
     return Appraised(protocol=protocol_id, passed=bool(rep), components=rep.components, error=error,

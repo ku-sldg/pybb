@@ -41,28 +41,24 @@ context evidence and the Rocq scenario — see
    `scripts/immudb_dev.sh bootstrap` to create database `pybb` and user
    `pybb`; `scripts/immudb_dev.sh rotate-admin NEWPASS` replaces the default
    admin password. `pip install -e '.[ledger]'` adds `immudb-py`.
-3. **Measure and bless the stack; measure the configurations.**
-   The stack's identity is a fingerprint the CVM computes and signs inside
-   the package (`hashevidence` over the binaries' digests, plan P.1), so
-   identical builds on any machine share it and pybb never hashes a binary.
-   `python examples/ledger_context.py measure stack --bless` runs the CVM
-   once over the installation — the CVM binary, the verified summarizer,
-   the verifying key, every executable in the ASP directory and the CVM
-   invocation settings — and records a signed `stack` bundle plus your
-   `blessing` of it. `python examples/ledger_context.py measure config
-   --all` records one `config` bundle per protocol: the exact term, session
-   and manifest pybb hands the CVM for every term constructor. Both commit
-   unconditionally and only when you run them: pybb has no cadence and
-   never measures its stack or inputs on its own unless `context.refresh`
-   says so. Repeat `measure stack` after rebuilding asp-libs or the CVM
-   (then `audit` and `bless` the new bundle), and `measure config <pid>`
-   after editing a protocol. Every run then **claims** the stack and
-   configuration it was made under (the writer's cache of its latest
-   measurements) and the CVM hashes that claim, with the run's own term,
-   session, manifest and invocation settings, into the run's package (plan
-   P); `ledger_context.py show` and `appraise_from_ledger.py` print the
-   claim, check it against the bundles it names, and derive what was in
-   force independently of it.
+3. **Let the CVM certify itself; bless what you trust.** Every run pybb
+   makes is a `RUN_CERTIFIED` request (policy `certify`, default `always`):
+   the CVM wraps pybb's term in its own six-slot branch — a digest of its
+   executable, of every ASP binary the manifest names, and of the term,
+   session and manifest it parsed — under the run's signature. pybb hashes
+   nothing. The first certified run whose six slots match no `cert` bundle
+   by this writer makes the CVM describe itself in detail (`SELFCERT`) and
+   records that as a `cert` bundle; the live appraisal then judges the
+   measurement's six slots against the registered inputs and, once you have
+   blessed a cert bundle, against the blessed stack. So after installing or
+   rebuilding asp-libs or the CVM: run once, then
+   `python examples/ledger_cert.py list` and
+   `python examples/ledger_cert.py bless <cert bid>` (or
+   `certify <protocol> --bless` to do both ahead of time). A rebuilt binary
+   fails the next run's `cvm:stack` slot until its new cert bundle is
+   blessed; `ledger_cert.py audit <cert bid>` shows which binary changed.
+   `ledger_cert.py show` and `appraise_from_ledger.py` print the six values
+   and the cert bundles they equal (plan T).
 4. **Evidence repository** (optional until you want durability). Clone any
    git repository you choose and set `PYBB_EVIDENCE_REPO` to the clone's
    path, or write the path to `~/.pybb/evidence_repo`. The repository's
@@ -87,9 +83,8 @@ context evidence and the Rocq scenario — see
 | `golden_root` | `PYBB_GOLDEN_ROOT` or `golden` | where provisioning bundles live |
 | `min_assurance` | `signed+nonce` | runs below it are refused at commit |
 | `assurance_exceptions` | `{}` | `protocol_id -> reason` for protocols allowed below the minimum |
-| `context.stack_protocol_id`, `context.config_protocol_id` | `attestation_stack`, `attestation_config` | the generated protocols `ledger_context.py` measures the installation and each protocol's inputs with (plan O); no cadence exists |
-| `context.dir` | `context` | under `state_dir`: materialized inputs, their content-addressed copies, the branch files of every run (`runs/<pid>/<constructor>/`), the writer's cache `claim.json`, and the default archive of context packages |
-| `context.refresh` | `manual` | when pybb re-measures the stack and the run's protocol config before a run (plan P.4): `manual` never on its own, `every_episode` once per predicate instance, `every_run`, `max_age:<seconds>` when the cache entry is older. A measurement carrying `"context": "fresh"` (or `ledger_request(bid, fresh_context=True)`) demands it for one run. Each refresh is an ordinary stack/config measurement on the ledger, and the run's claim says what was refreshed and why |
+| `certify` | `always` | which runs the CVM certifies (`RUN_CERTIFIED`, plan T.5): `always`; `episode` (the first run of each predicate instance); `manual` (only a measurement carrying `"certify": true`, or `ledger_request(bid, certify=True)`); `interval:<seconds>` (when this writer's last certified run is older). Certification is read off the package, never stored; uncertified runs still archive their request |
+| `blob_dir` | `blobs` | under `state_dir`: the content-addressed request files (`term`, `session`, `manifest`) every bundle states |
 | `fail_open` | `False` | with `True`, a ledger outage leaves the verdict unledgered instead of failing it |
 | `default_shape`, `shapes` | `split` (`PYBB_BUNDLE_SHAPE`), `{}` | the bundle shape per protocol: `split` (two CVM runs; the appraisal can also happen later, by anyone with the package) or `combined` (one run yielding the same two artifacts; the live appraisal judges the measurements only) — plan section M |
 | `appraiser_id` | generated once under `state_dir` | opaque id of this installation; never a hostname |
@@ -287,13 +282,14 @@ documented and awaiting a decision in plan section J.
 - The verified summarizer does not type-check an audit of an appraisal
   package; those verdicts are read by slot layout and recorded as
   `interpreter: legacy-walker`.
-- A run's stack and configuration are derived from the same writer's
-  latest `stack` and `config` bundles at a lower transaction. They say what
-  was last measured, not that nothing changed since: a rebuilt binary is
-  invisible until the operator runs `measure stack` again, and only an
-  `audit` against a blessing turns the difference into a verdict. A run
-  whose pins do not match the config in force ran under inputs nobody
-  measured.
+- A run's stack and configuration are six CVM digests in its own package,
+  compared with the `cert` bundles on the ledger. They say what the CVM
+  measured when it ran; what they do not cover is listed in plan T.8:
+  shared libraries an ASP loads at run time, and the fact that `in:session`
+  and `in:term` carry absolute paths, so configuration digests compare only
+  within one installation while `stack` and `self` compare across them. An
+  uncertified run (policy `manual`) is tied to a stack only by writer and
+  order, and readers label it *inferred*.
 - Legacy bundles (provisioned before nonces) are recorded by content hash
   with `assurance: signed` until the protocol is re-provisioned.
 - Provisioning overwrites `golden/_bundles/<pid>/provision_bundle.json`. A

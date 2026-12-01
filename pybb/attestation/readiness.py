@@ -236,27 +236,27 @@ def _ledger_checks(protocols: Dict[str, Any], config: CvmConfig, ledger_config: 
 
 
 def _context_checks(ledger: Any, ledger_config: Any, report: ReadinessReport) -> None:
-    """Plan O.10: this writer's stack evidence. A missing stack bundle or
-    blessing is a problem; the audit state of the latest stack bundle is
-    reported, not judged."""
+    """Plan O.10 / T: this writer's certification evidence. A missing cert
+    bundle or blessing is a problem; the audit state of the latest cert
+    bundle is reported, not judged."""
     from .ledger import load_appraiser_id
 
     writer = ledger_config.appraiser_id or load_appraiser_id(ledger_config.state_dir)
-    stacks = [b for b in ledger.bundles(role="stack") if b.appraiser_id == writer]
-    if not stacks:
-        report.problems.append("no stack bundle for this writer in the ledger "
-                               "(python examples/ledger_context.py measure stack --bless)")
+    certs = [b for b in ledger.bundles(role="cert") if b.appraiser_id == writer]
+    if not certs:
+        report.problems.append("no cert bundle for this writer in the ledger "
+                               "(python examples/ledger_cert.py certify <protocol_id> --bless)")
         return
-    latest = stacks[-1]
-    report.context["stack_bid"] = latest.key_id
-    blessed = [b for b in stacks if ledger.blessing_of(b.key_id) is not None]
+    latest = certs[-1]
+    report.context["cert_bid"] = latest.key_id
+    blessed = [b for b in certs if ledger.blessing_of(b.key_id) is not None]
     if not blessed:
-        report.problems.append("no blessing for this writer's stack in the ledger "
-                               f"(python examples/ledger_context.py bless {latest.key_id})")
+        report.problems.append("no blessing for this writer's certification in the ledger "
+                               f"(python examples/ledger_cert.py bless {latest.key_id})")
         return
     report.context["blessing_key"] = f"blessing/{blessed[-1].key_id}"
-    report.context["latest_stack_blessed"] = str(ledger.blessing_of(latest.key_id) is not None).lower()
+    report.context["latest_cert_blessed"] = str(ledger.blessing_of(latest.key_id) is not None).lower()
     audits = [a for a in ledger.appraisals_of(latest.key_id) if a.verdict is not None
               and any(g.source == "blessing" and g.ref == report.context["blessing_key"]
                       for g in a.golden_provenance or [])]
-    report.context["stack_audit"] = ("passed" if audits[-1].verdict.passed else "failed") if audits else "none"
+    report.context["cert_audit"] = ("passed" if audits[-1].verdict.passed else "failed") if audits else "none"

@@ -2620,6 +2620,220 @@ Readers: reproduce a judgment; list every stack appraisal held to
 names a record written after it or a claim from another writer; explain a
 failing component by the entry covering its target.
 
+## Q. Where pybb is still trusted: hashing, preparation and reading gaps (recorded 2026-11-24)
+
+**STATUS: analysis; mitigations are candidates, none scheduled.** Written
+after walking a remote client through verifying that a run used a given
+stack and configuration (P as implemented). The CVM hashes and judges;
+pybb's own hashes are identifiers, expectations handed to the CVM, or
+readings taken from a package. An identifier bug fails closed. An
+expectation or reading bug can produce FALSE TRUST. This section lists
+every such point so later work can retire them one by one.
+
+### Q.1 Inventory
+
+| step | pybb does | if wrong |
+|---|---|---|
+| enumerate the stack (`stack_files`) | chooses which files are measured, in which order | an omitted binary (symlink, hidden file, loader) is absent from `H_bin`; two stacks differing only there fingerprint alike — **false trust** |
+| target paths in the term | `stack:cvm` names `cvm_config.cvm_binary` | the measured file need not be the binary pybb then executes; nothing binds the measuring process to the path it measured — **false trust** |
+| materialize inputs and branch files, build the request | hands the CVM a request file beside the files it wrote | the request can differ from the files; `term_sha256 == h_term` is pybb's own witness — **false trust** (the P.10 gap) |
+| `canonical_json` for pins and files | one function on both sides | a lossy serialization would make distinct inputs pin alike — theoretical |
+| `branch_goldens`, `stored_branch_goldens`, `context_goldens`, provisioned `golden_b64` | computes or copies the expectations the CVM compares against | expectations derived from the measurement itself make every `goldenbytes_appr` pass; the CVM never checks a golden's origin, `golden_provenance` is pybb's word — **the central false-trust mechanism** |
+| `inject_goldens` | puts expectations into the unsigned evidence type | a missing injection errors (closed); injecting measured values is the row above |
+| `slot_layout` / `describe_package` | lays RawEv out from the unsigned type and the session | a slot misattributed consistently on both sides is a wrong "fingerprint" that still compares equal — **false trust**, held off only by the spike-derived tests |
+| `read_context_package`, `bless`, cache, `claim.json` | slot copies into records, blessings, cache, claims | a wrong copy is caught by a reader who lays the package out; a consistent copy bug is the previous row |
+| `assurance` label | finds a `sig` event by id in the unsigned type | a fake `sig` event over garbage bytes is labelled `signed+nonce`; only `sig_appr` catches it — **false trust** for a reader of labels |
+| `blob_sha256`, `rawev_sha256`, bid | identifiers | wrong at commit → fetch refuses (closed); wrong on the client → the client's own tooling |
+| `verify_claim`, `derive_context` | string comparisons for a report | a wrong report; labelled as such, but a reader who stops there trusted pybb |
+| `_is_branch_type`, `hash_branch`, `needs_keep` | structural location | layout errors raise (closed) |
+
+### Q.2 The cases that produce false trust in a stack or configuration
+
+1. **Circular goldens.** An attester-side pybb that injects measured values
+   as expectations passes every stack and config audit, and the record says
+   the goldens came from a blessing. Audits run by the attester's own pybb
+   therefore prove nothing to a remote client; only the client's own
+   derivation and run do (section R).
+2. **Enumeration and paths.** `H_bin` is a function of what pybb listed.
+   An omitted file or a redirected path is invisible in the fingerprint;
+   the target list is visible but unsigned.
+3. **The request handoff.** The branch measures files pybb wrote, not the
+   request the CVM parsed (P.10).
+4. **Consistent misreading.** `slot_layout` is unverified Python used by
+   writer and reader alike; the verified summarizer covers APPR output only.
+5. **Labels read as verdicts.** `assurance`, `verify_claim`,
+   `derive_context` are readings.
+
+What already limits the damage: a false claim must be consistent with real
+bundles (fingerprints are checked against `S` and `C` packages), so the lie
+is confined to "an older genuine measurement", which `stack_is_latest`
+flags; identifier bugs fail closed; the target list is visible; nothing asks
+a reader to accept an attester-side verdict — the chain is re-runnable.
+
+### Q.3 Mitigations (candidates, by value)
+
+1. **Client-side derivation as the documented procedure** (R): a remote
+   verifier recomputes expectations from `S`, `C` and the blessing with its
+   own pybb and runs its own appraisals on its own CVM; attester audits are
+   self-reports.
+2. **A measured enumeration**: a `stack:listing` target — pybb writes the
+   directory listing it enumerated and the CVM hashes it; still pybb's list,
+   but a signed artifact comparable with the target ids and with an
+   independent listing. A CVM-side directory digest (asp-libs) is the real
+   fix.
+3. **Self-identification by the CVM**: the CVM or an ASP measuring its own
+   executable rather than a path pybb names. CVM-side.
+4. **CVM-side input hashing** (P.10) for the handoff.
+5. **A verified layout reader**: `slot_layout`/`describe_package` moved into
+   copland-evidence-tools beside the summarizer's theorem, removing the one
+   unverified reader everything depends on.
+6. **Independent expectations for configs**: a config audit today checks
+   `C`'s inputs against `C`'s own archived files (consistency); an expected
+   `H_cfg` from a second writer or a published value makes it external.
+7. **Signed evidence types or ids in RawEv**: would bind target names;
+   asp-libs/CVM scope, noted in P.8.
+
+## R. Clients: pull, reproduce, appraise, push (draft 2026-11-24; for iteration)
+
+**STATUS: draft design, not implemented.** Goal: principled ways for a
+client `B` — another installation with its own pybb, CVM, asp-libs, key and
+`appraiser_id` — to pull measurements written by `A` off the ledger and
+(1) reproduce the CVM runs with their tooling and configuration, (2) rely
+on the CVM, not pybb, to appraise `A`'s claims about tooling and
+configuration, and (3) push its own appraisals, either under `A`'s exact
+configuration or with its own appraisal policy and ASP settings.
+
+### R.0 What is and is not on the ledger
+
+On it, fetchable by stated location: `R`'s package and its five branch
+files (claim included); `C`'s eighteen input files — the exact term (goldens
+injected), session and manifest for every constructor — and its package;
+`S`'s package (digests of every binary, the key, the invocation); the
+blessing. Not on it: the binaries (B has its own build), the measured target
+files (A's tree), the signing key's private half. So B can **re-run any CVM
+run whose inputs are evidence** — appraisals, audits — byte-for-byte, and
+can re-measure A's target only where it has the same tree at the same
+paths (R.2).
+
+### R.1 Pull
+
+`ledger_client.py pull <bid>`: fetch `R`, then everything it names
+(`inputs`, `claim.stack_bid`, `claim.config_bid`, their blessings, every
+appraisal in `judged_by/<bid>/`), every blob by stated location, into
+`<state_dir>/pulled/<bid>/` with a `pull.json` listing what came, from which
+store, and each blob's verified hash. A remote B reads the ledger from a
+replica: a clone of the evidence repository replayed into a FileLedger
+(`ledger_restore.py replay`), or a read-only immudb user (J). Pull fails
+closed on any hash mismatch and reports what could not be resolved.
+
+### R.2 Reproduce
+
+- **Reproduce an appraisal** (the common case): run `C`'s exact
+  `input:appraise:{term,session,manifest}` on B's CVM over `R`'s archived
+  package as initial evidence. B's run bundle pins equal `C`'s inputs, so
+  `derive_context`/`verify_claim` on B's bundle match the constructor
+  `appraise` against `A`'s `C` — the same configuration, decided by digest
+  equality of two CVM-measured input sets (B first runs `measure config`
+  over the pulled files, producing `C_B` with `H_cfg == H_cfg(C)`: equal
+  fingerprints across writers are the CVM saying "same configuration").
+  Goldens come with the term (provisioned), so B injects nothing for the
+  measurements; for `R`'s branch B derives goldens itself from `C` and
+  `R`'s archived files (R.3).
+- **Reproduce a measurement**: only meaningful where B holds A's target tree
+  at A's absolute paths (a checkout of the same repository at the same
+  location) — `C`'s term carries those paths. A relocatable configuration
+  (paths as a prefix the session supplies) is a later design item; without
+  it, re-measurement is a same-layout operation.
+- **Reproduce a context measurement**: `measure stack` on B measures B's
+  installation; equality of `H_bin` with `S` is the CVM's statement that B
+  runs the same build. `measure config` over pulled inputs reproduces `C`.
+
+### R.3 Appraise A's claims with the CVM, not pybb
+
+B derives every expectation itself and lets its CVM compare:
+
+1. **A's stack against a reference**: `appraise S_A --against <ref>` where
+   `<ref>` is `blessing/<S_A>` (A's approval), B's own blessing of B's stack
+   (same build ⇒ equal goldens), or a **published reference fingerprint**
+   (R.5). Per-target `goldenbytes_appr` plus the `H_bin` verdict.
+2. **A's run against A's configuration**: `appraise R` with branch goldens
+   from `C`'s slots (term/session/manifest) and `R`'s archived files
+   (invocation/claim), measurements against the provisioned goldens in the
+   term. Passing means: this package was made under exactly `C`'s inputs and
+   carries exactly this claim.
+3. **A's configuration against itself and against B's**: `appraise C`
+   (archived files vs measured digests) and `H_cfg(C) == H_cfg(C_B)`.
+4. **A's appraisals**: the B.6 audit of `A`'s appraisal bundles — signature,
+   appraiser nonce, binding to the judged bundle — under B's CVM.
+
+Dependency: **key distribution**. `sig_appr` verifies with the key the
+client's asp-libs carries. For B to verify A's signatures, A's public key
+must reach B's ASPs: propose archiving the public key as a blob on the stack
+bundle (`stack:pubkey` is already measured; its bytes are not stored) and
+having the audit session's `PubKey_Mapping` (or the ASP's key argument)
+point at the pulled, digest-verified key. Whether asp-libs' `sig_appr` can
+take a per-session key is an asp-libs spike (O.9 noted the gap).
+
+### R.4 Push B's appraisals
+
+B's appraisal bundles are ordinary records with B's envelope and signature,
+`inputs=[R]` across writers, `golden_provenance` naming the sources B used,
+and B's claim branch naming **B's** stack and config. Two policies:
+
+- **Identical**: B ran `C`'s exact inputs; its pins match `C`, its claim
+  names `C_B` (equal `H_cfg`). Readers see "the same configuration, by B".
+- **Changed policy**: B edits the session (companion map, ASP args, goldens)
+  and measures that as its own `config` bundle `C_B'`; its appraisal's pins
+  match `C_B'`; readers see what differed by comparing `C` and `C_B'` input
+  by input, each a CVM digest.
+
+Where it lands: the shared ledger (needs J: a writer identity and
+permission per installation), or B's own ledger mirrored to B's repository,
+with `inputs` referring to A's bids by value — cross-ledger references
+resolve through the repositories' content-addressed blobs. Blessings by B of
+A's stack need a per-writer key (`blessing/<stack bid>/<appraiser_id>`) or
+stay B's-ledger-only; decision below.
+
+### R.5 Reference fingerprints
+
+`H_bin` is path-independent, so a build can publish its fingerprint. A
+`fingerprints/` directory in the evidence repository (or a `reference`
+record kind) holding `{fingerprint, targets, goldens, source, note}` signed
+by whoever built the stack lets any client audit any writer's stack bundle
+against a reference that is not the writer's own blessing. Closes Q.2.1 for
+stacks when the reference comes from a party other than the attester.
+
+### R.6 What R closes and leaves (against Q)
+
+Closes: circular goldens (B derives), labels read as verdicts (B re-runs),
+attester-side audits as proof (B's audits replace them). Leaves: enumeration
+and paths (Q.3.2–3), the request handoff (Q.3.4), layout as unverified
+Python (Q.3.5), measurement reproduction across machines (relocatable
+configs), key distribution (R.3 dependency), write access (J).
+
+### R.7 Commands (sketch)
+
+```
+ledger_client.py pull <bid>                        # R, inputs, claim targets, blessings, appraisals, blobs
+ledger_client.py reproduce <bid>                   # re-appraise under C's exact inputs on this CVM
+ledger_client.py appraise <bid> [--session S|--config <cbid>] [--against <ref>]
+ledger_client.py compare-stack <sbid_a> <sbid_b>   # H_bin equality + per-target diff (slots, no hashing)
+ledger_client.py push [--to shared|mine]
+```
+
+### R.8 Decisions to make
+
+1. Blessing key per writer (`blessing/<stack bid>/<appraiser_id>`) so B can
+   approve A's stack bundle, vs blessings stay single and B uses `--against`
+   with its own blessing or a reference.
+2. Public key as an archived blob on the stack bundle; `sig_appr` keyed per
+   session — depends on an asp-libs spike.
+3. Reference fingerprints: repository directory vs a ledger record kind.
+4. Relocatable configurations (path prefix in the session) to allow
+   re-measurement on another machine — or accept same-layout only.
+5. Cross-ledger `inputs`: allowed by value (bid) with resolution through
+   repositories, or require one shared ledger (J first).
+
 ## S. Bundle record field review (2026-11-30)
 
 A field-by-field pass over `bundle/<bid>` (32 top-level members plus nested
@@ -2677,6 +2891,216 @@ cross-check, L.1); `shape` (one bit beyond `role`: the `combined` layout).
 `examples/appraise_from_ledger.py`, `ledger_records.md`, tests. `pybb2`
 recreated.
 
+## T. CVM self-certification: certified runs and the records they make redundant (design 2026-12-01)
+
+**STATUS: implemented 2026-12-01** (`ledger.py` v3 models, `ledger_runs.py`, `ledger_cert.py`,
+`examples/ledger_cert.py`; `ledger_context.py` deleted; `pybb2` recreated; 94 unit tests and
+the real-CVM integration suite pass). The
+mechanism is the CVM's and is specified in the cvm repo,
+`docs/self_certification_plan.md` (phases 1–3 landed on
+`feature/sidecar-self-cert`). This section records only the ledger
+consequences: which record members the CVM's own evidence makes redundant,
+what replaces them, and how runs, appraisals and readers change.
+
+### T.0 What the CVM now does
+
+Six *side-car ASPs* (`cvm:hashfile`, `cvm:hashbytes`, `cvm:input`,
+`cvm:self`, `cvm:version`, `cvm:stack`) are served inline by the CVM's
+dispatcher before the manifest is consulted; their typing is built in and a
+session may not retype them. Two request actions beside `RUN`, each a plain
+`ProtocolRunRequest` with one string changed:
+
+- `RUN_CERTIFIED` runs `lseq (bseq right_path BRANCH T) SIG`: the caller's
+  term T untouched, receiving the request's evidence; the six-slot
+  certification branch receiving none; one signature over both.
+- `SELFCERT` runs the branch over a detailed stack measurement (one
+  `cvm:hashfile` per manifest ASP, ascending id, then `--cvm_binary`) and
+  executes nothing of the caller's; its term is only digested.
+
+Both return a `CertifiedRunResponse`: `PAYLOAD` (the signed whole),
+`CERT` and `PROTOCOL` (views cut inside the CVM with `et_size` and
+`peel_n_rawev`). A plain `RUN` is unchanged. The branch, outermost first:
+
+```
+CERT RawEv = [ stack, in:term, in:session, in:manifest, self, version ]
+```
+
+`stack` is sha256 over the sha256 of each manifest ASP binary, ascending id,
+paths resolved as the dispatcher resolves them; `in:*` are sha256 of the
+CVM's canonical printing of what it parsed; `self` is the running
+executable; `version` the release string. All base64, all judged by
+`goldenbytes_appr`, none computed by pybb. Measured cost (bpar protocol,
+median of five): `RUN` 14 ms; `RUN_CERTIFIED` 34 ms with a 4-ASP manifest,
+188 ms with all 49 asp-libs binaries (40 MB); +4 KB of response.
+
+### T.1 The rule
+
+Section S's rule, applied to section P: a record states what cannot be
+re-derived from the archived package. Every member pybb wrote to
+approximate one of the six `CERT` facts goes.
+
+### T.2 Record changes (schema v3)
+
+| member | fate |
+|---|---|
+| `term_sha256`, `session_sha256`, `manifest_sha256` | **removed**: pybb's canonical pins were its own witness (Q.1); the `in:term`, `in:session`, `in:manifest` slots are the link |
+| `claim: ContextClaim` | **removed** with the model: `stack_bid`/`config_bid` are found by slot equality (T.7), the fingerprints are slots, `measured_at` is the cert bundle's transaction, `fresh`/`policy` have no object once `cvm:stack` is measured in every certified run, `files` becomes `request` |
+| `stack: StackInfo` | **removed** with the model: `fingerprint` is the `stack` slot, `executables` the count of `cvm:hashfile` events in the type, `plc` is in the type, `invocation` has no successor (`cvm:self` identifies the binary; the ASP directory is what `stack` measured) |
+| `config: ConfigInfo` | **removed** with the model: `fingerprint`/`settings` are slots, `files` becomes `request`, `constructors` becomes `constructor` |
+| roles `stack`, `config` | **merged** into one role **`cert`**: a `SELFCERT` bundle, carrying stack detail and the three input digests at once |
+| `constructor` | **added** on `cert` bundles: which of the six session variants (M) the digested request was; empty for a stack-only certification |
+| `request: RequestFiles` | **added** on every bundle pybb writes: `term`, `session`, `manifest` as content-addressed `json` blobs, exactly as sent to the CVM. What `cvm:input` digested, so anyone reproduces the digests by `SELFCERT` over them and can re-run the protocol. Evidence is not archived twice: an appraisal's input package is named by `inputs` |
+| `blob` | unchanged in shape; its bytes are `PAYLOAD`. `CERT` and `PROTOCOL` are re-cut from it (`describe_package`) and never stored |
+| `golden_provenance.source` | literal `claim` becomes **`cert`**, `ref` a `bundle/<cert bid>` |
+| `blessing/<cert bid>` | reduced to `cert_bid`, `note`: `targets`, `goldens`, `fingerprint` were slot copies |
+| everything else | unchanged: envelope, `role`, `protocol_id`, `blob`, `rawev_count`, `rawev_sha256`, `response_sha256`, `nonce`, `signature`, `exception_reason`, `error`, `shape`, `inputs`, `verdict`, `golden_provenance`, `provision`; `judged_by`, `mirror`, `restore` |
+
+Derived, not stored (beside `assurance` and `freshness`): **`certified`**
+(the package has the branch under its signature), and the six `CERT`
+values, read off the archived package. The SQL mirror gains `certified`,
+`stack_fp` and `cvm_version` columns computed the same way. The bundle
+record goes from 32 top-level members to about 21.
+
+### T.3 Runs
+
+Every run pybb makes (`measurement_request`, `appraisal_request`,
+`combined_request`, provisioning) goes out under the configured action
+(T.5); the term pybb builds is unchanged except that the claim branch and
+its five files, the fixed-point generation (`branch_term`,
+`prepare_run`, `build_claim`, `_cvm_config_dump`) and `stack_files` are
+deleted. `request` blobs are archived for every run, certified or not.
+
+**Live appraisal** takes the measurement's `PAYLOAD` as initial evidence.
+`APPR` therefore judges the measurement's six branch events beside its
+measurements: goldens for the `cvm:` slots are injected from the writer's
+blessed `cert` bundle when one exists (`golden_provenance {cert, ref}`), so
+"this measurement was made on the blessed stack under the registered
+inputs" is a CVM verdict on the ledger — what P.5 wanted and only
+approximated by judging pybb's own files. With no cert bundle, pybb issues
+`SELFCERT` first (T.6). An appraisal run certified itself carries its own
+branch, judged in turn by a later B.6 audit.
+
+**Registration covers every certified run** (T.6 as implemented): the
+measurement, the live appraisal, later appraisals and audits each register
+their own request's configuration when its six slots are new, so a later
+audit of any certified package finds the cert bundle that registered it.
+Provisioning runs stay plain `RUN` (decision 8).
+
+### T.4 What `measure stack` / `measure config` become
+
+One command, `certify`: a `SELFCERT` request over a protocol's
+(constructor's) term, session and manifest, written as `bundle/<bid>` with
+role `cert`, `protocol_id`, `constructor`, and `request`. The same package
+describes the stack (per-ASP digests, `stack`, `self`, `version`) and the
+configuration (`in:*`), so the stack/config distinction is a reading.
+`ledger_context.py measure stack|config` and the context cache, run
+directories and `claim.json` go. `bless` stays, operating on cert bundles.
+
+### T.5 Certification policy
+
+`LedgerConfig.certify`, replacing `context.refresh`:
+
+- `always` (default): every run is `RUN_CERTIFIED`; every bundle carries
+  its own proof; readers never fall back to ordering.
+- `episode`: the first run of each episode is certified, the rest plain;
+  plain runs are tied to the certified one by writer and order only.
+- `manual`: only runs the blackboard measurement (`"certify": true`) or
+  the command line request.
+- `interval:<seconds>`: certify when the writer's last certified run is
+  older.
+
+The policy adds nothing to the record: `certified` is read off the package.
+Uncertified runs still archive `request`, so they can be reproduced and
+digested later.
+
+### T.6 When cert bundles are written
+
+On change, not on schedule: after a certified run, pybb looks for a `cert`
+bundle by this writer whose six slots equal the run's; if none, it issues
+`SELFCERT` with the run's request so the detail exists exactly when a
+fingerprint is new. `certify` on demand remains for operators, as does
+`bless`.
+
+### T.7 Readers
+
+- `verify_cert(ledger, bundle)`: for a certified bundle, the cert bundles
+  by the same writer whose `stack`/`self`/`version` equal the run's
+  (stack in force) and whose `in:*` equal the run's (configuration in
+  force), each with its blessing status; six equalities, no ordering. For
+  an uncertified bundle: `certified: false` and the O.7 derivation (latest
+  cert bundle by writer at a lower transaction), labelled *inferred*.
+  `verify_claim` and `derive_context` are deleted.
+- `describe_package` cuts `CERT`/`PROTOCOL` from the archived `PAYLOAD`
+  by the branch's `cvm:` ids and `et_size`; `hash_branch`,
+  `appraisal_branch`, `lift_measurement` read the `PROTOCOL` view instead
+  of stepping over a `claim:` prefix.
+- `appraise_from_ledger.py` prints the six values and the matching cert
+  bundle beside every bundle; `ledger_context.py show` becomes
+  `ledger_cert.py show`.
+
+### T.7a The stack is the manifest's, so a blessing is per protocol
+
+`cvm:stack` digests the ASPs the MANIFEST names, and pybb's ledger manifest
+is the protocol's ASPs plus the ledger ASPs: three Rocq protocols gave three
+stack digests (11, 9 and 12 binaries). `self` and `version` are
+installation-wide; `stack` is per protocol. So the blessing a run is judged
+against is the writer's latest blessing *of a cert bundle filed under the
+run's protocol* (`latest_blessing(ledger, writer, protocol_id)`), and
+`certify --all --bless` blesses one cert bundle per protocol. A stack digest
+compares across writers only for the same manifest. (An installation-wide
+stack would need pybb to send a manifest naming every binary in `asp_bin`,
+which decision T.10.9 rejected: the manifest is the AM's declared
+capability.)
+
+### T.8 Against Q
+
+Closes Q.1 rows 1–3 and Q.2 cases 2–3: enumeration, paths and the request
+handoff are the CVM's. Leaves: shared libraries an ASP loads are unmeasured
+(libSystem, OpenSSL for `sig`); `in:session` and `in:term` carry absolute
+paths, so configuration digests stay per installation while `stack` and
+`self` compare across installations; Q.3 item 5 (a verified layout reader)
+is now small, since the CVM already cuts the views. Section G untouched.
+
+### T.9 Code impact and order of work
+
+1. `ledger.py`: v3 models (`RequestFiles`, role `cert`, `constructor`;
+   remove `ContextClaim`, `StackInfo`, `ConfigInfo`, the three pins);
+   validator; `describe_package` with the views; `certified` property.
+2. `ledger_runs.py`: actions per policy; `request` archiving; readers on
+   `PROTOCOL`; live appraisal over `PAYLOAD` with cert goldens; delete the
+   branch machinery.
+3. `ledger_context.py` → `ledger_cert.py`: `certify`, `verify_cert`,
+   `bless`, the on-change trigger; delete the rest.
+4. `ledger_immudb.py`: columns. `examples/`: `appraise_from_ledger.py`,
+   `ledger_cert.py`. `ledger_records.md` rewritten. Tests. `pybb2`
+   recreated (P.9.8).
+5. cvm-mcp: a Self-certify action and the catalog (separate, later).
+
+### T.10 Decisions
+
+1. *2026-12-01:* every run certified by default (`always`); policy may
+   relax it; certification is a reading of the package, never a stored
+   flag.
+2. *2026-12-01:* live appraisals take `PAYLOAD`, so the CVM judges a
+   measurement's branch against the blessed cert bundle.
+3. *2026-12-01:* `stack` and `config` roles merge into `cert`; blessing
+   keeps only `cert_bid` and `note`.
+4. *2026-12-01:* `request` blobs (term, session, manifest) on every bundle
+   replace the claim files and config files; the archived evidence is
+   `PAYLOAD`, views are never stored.
+5. *2026-12-01:* `shape` kept for now (one bit beyond `role`); revisit once
+   `PROTOCOL` has carried the layout for a while.
+6. *2026-12-01:* no back-compat (P.9.8): `pybb2` recreated; schema tag
+   `pybb-ledger/v3`.
+7. *2026-12-01:* blessings are per protocol (T.7a), because `stack` is the
+   manifest's ASPs.
+8. *2026-12-01:* provisioning runs are not certified: the provisioning
+   bundle file is `[payload, context]` read by `extract_golden_slice`, and
+   the golden baseline is the operator's act, not a run to link to a stack.
+   Revisit if provisioning bundles are ever audited against a stack.
+9. *2026-12-01:* `stack` measures the manifest's declared ASPs (as the CVM
+   defines it); pybb does not widen the manifest to the whole ASP directory.
+
 ## Order of work
 
 1. A + `FileLedger` + unit tests (ledger shape settles independent of immudb).
@@ -2693,7 +3117,10 @@ recreated.
 12. N (measure now, appraise later; `Measured`/`Appraised`) — implemented 2026-11-20.
 13. O (stack and configuration evidence; operator-commanded; retires B.8's blessing) — implemented 2026-11-20; precedes G, whose remote attester needs its own stack lineage.
 14. P (CVM-computed fingerprints, the measured claim branch, context claims and refresh policy) — implemented 2026-11-23 in three stages.
+15. Q (trust gaps where pybb is still trusted) — analysis recorded 2026-11-24; mitigations unscheduled.
+16. R (clients: pull, reproduce, appraise, push) — draft 2026-11-24, under iteration; depends on J for shared writes and on an asp-libs key-distribution spike.
 17. S (bundle record field review: derived members become properties, dead ones go) — implemented 2026-11-30.
+18. T (CVM self-certification: `RUN_CERTIFIED`/`SELFCERT`, `cert` bundles, schema v3; retires P's claim branch, pins, stack/config roles and the refresh policy; closes Q.1 rows 1–3 and Q.2 cases 2–3) — implemented 2026-12-01; the CVM side is phases 1–3 of cvm/docs/self_certification_plan.md.
 
 ## Decisions (all resolved 2026-11-17)
 
