@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import hashlib
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -66,6 +67,7 @@ from .ledger_runs import (
     ledger_session,
     record_env,
     remote_stores,
+    resolve_location,
 )
 
 STACK_SLOTS = ("stack", "self", "version")  # the installation: compare across writers
@@ -437,6 +439,78 @@ def cert_session_protocol(protocol_id: str, payload: list) -> Any:
             "ASP_Comps": {"sig": "sig_appr"}}})
     manifest = ledger_manifest({"ASPS": ["sig", "sig_appr"], "ASP_FS_MAP": {}, "POLICY": []})
     return ProtocolDir(protocol_id=protocol_id, path="", term={}, session=session, manifest=manifest)
+
+
+# ── reproduce a certification from the archived request (plan T.2 / R.2) ────
+
+
+class Reproduction(BaseModel):
+    """A verifier's own SELFCERT over a bundle's archived request blobs,
+    compared slot by slot with what the bundle carries. Equal input digests
+    mean the verifier's CVM parsed the same term, session and manifest; equal
+    stack/self/version mean it runs the same installation."""
+
+    bid: str
+    certified: bool = False
+    equal: Dict[str, bool] = {}
+    mine: Dict[str, str] = {}
+    theirs: Dict[str, str] = {}
+    error: str = ""
+
+    def __bool__(self) -> bool:
+        return self.certified and not self.error and all(self.equal.get(k) for k in INPUT_SLOTS)
+
+
+def reproduce_cert(client: Any, ledger: Ledger, config: LedgerConfig, bundle: BundleRecord) -> Reproduction:
+    """Fetch the bundle's `request` blobs (term, session, manifest as sent),
+    ask the verifier's own CVM to `SELFCERT` over them, and compare the six
+    slots with the bundle's. No digest is recomputed by pybb; the CVM's
+    printer is reproduced by running the CVM."""
+    import json
+
+    from .client import ProtocolDir
+
+    out = Reproduction(bid=bundle.key_id)
+    view = cert_view_of(ledger, bundle, config)
+    if view is None:
+        out.error = "bundle is not certified"
+        return out
+    out.certified, out.theirs = True, view.six
+    if bundle.request is None:
+        out.error = "bundle states no request blobs"
+        return out
+    try:
+        parts = {}
+        for name, ref in (("term", bundle.request.term), ("session", bundle.request.session),
+                          ("manifest", bundle.request.manifest)):
+            data = next((b for b in (resolve_location(l, config) for l in ref.locations) if b is not None), None)
+            if data is None:
+                out.error = f"request {name} blob {ref.blob_sha256[:12]}… resolves nowhere"
+                return out
+            if hashlib.sha256(data).hexdigest() != ref.blob_sha256:
+                out.error = f"request {name} blob does not hash to its stated sha256"
+                return out
+            parts[name] = json.loads(data)
+    except (OSError, ValueError) as e:
+        out.error = f"request blobs unreadable: {e}"
+        return out
+    plc = parts["session"].get("Session_Plc", "P0")
+    req = {"TYPE": "REQUEST", "ACTION": ACTION_SELFCERT, "REQ_PLC": plc, "TO_PLC": plc, "TERM": parts["term"],
+           "EVIDENCE": [{"RawEv": []}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}], "ATTESTATION_SESSION": parts["session"]}
+    proto = ProtocolDir(protocol_id=bundle.protocol_id, path="", term=parts["term"], session=parts["session"],
+                        manifest=parts["manifest"], prebuilt_request=req)
+    try:
+        resp = client.run_protocol(proto)
+        payload, mv = certified_payload(resp, parts["session"]) if resp.get("SUCCESS") else (None, None)
+    except Exception as e:
+        out.error = f"SELFCERT run failed: {e}"
+        return out
+    if mv is None:
+        out.error = f"SELFCERT run failed: {str(resp.get('PAYLOAD'))[:200]}"
+        return out
+    out.mine = mv.six
+    out.equal = {k: out.mine.get(k) == out.theirs.get(k) for k in CERT_SLOTS}
+    return out
 
 
 # ── what a reader checks (plan T.7) ──────────────────────────────────────────

@@ -5,6 +5,7 @@ Operator commands for CVM self-certification (docs/ledger_plan.md, section T).
     python examples/ledger_cert.py bless <cert bid> [--note "..."]
     python examples/ledger_cert.py audit <cert bid> [--against <blessing key | cert bid>]
     python examples/ledger_cert.py show <bid> | --latest <protocol_id>
+    python examples/ledger_cert.py reproduce <bid> | --latest <protocol_id>
     python examples/ledger_cert.py list
     python examples/ledger_cert.py catalog
 
@@ -19,7 +20,11 @@ holds (T.6), so `certify` is for registering a configuration ahead of time
 or re-describing a rebuilt stack in detail; `bless` says which one you trust.
 
 `show` prints, for a run bundle, the six slots the CVM certified and the
-cert bundles they equal (T.7). `catalog` prints what the CVM release can
+cert bundles they equal (T.7). `reproduce` is the verifier's own check: it
+fetches the bundle's archived request (term, session, manifest as sent),
+runs `SELFCERT` over it on THIS machine's CVM and compares the six slots —
+equal inputs mean the same request was parsed, equal stack/self/version
+mean the same installation. `catalog` prints what the CVM release can
 certify (`cvm --sidecar_catalog`).
 
 Backend: --ledger FILE for a FileLedger, otherwise immudb from the
@@ -35,7 +40,7 @@ from pathlib import Path
 
 from pybb.attestation import CvmSubprocessClient, FileLedger, ProtocolDir
 from pybb.attestation.ledger import LedgerConfig
-from pybb.attestation.ledger_cert import bless, blessings, cert_bundles, cert_view_of, certify, verify_cert
+from pybb.attestation.ledger_cert import bless, blessings, cert_bundles, cert_view_of, certify, reproduce_cert, verify_cert
 from pybb.attestation.ledger_runs import (
     appraisal_request,
     appraise_bundle,
@@ -170,6 +175,32 @@ def cmd_show(args, ledger, config) -> int:
     return 0
 
 
+def _latest(ledger, args) -> str:
+    bid = args.bid
+    if not bid and args.latest:
+        latest = ""
+        for rec in ledger.bundles(protocol_id=args.latest, role="measurement"):
+            if rec.created_at >= latest:
+                latest, bid = rec.created_at, rec.key_id
+    return bid or ""
+
+
+def cmd_reproduce(args, ledger, config) -> int:
+    bid = _latest(ledger, args)
+    if not bid:
+        print("reproduce: give a bid or --latest PROTOCOL_ID")
+        return 2
+    r = reproduce_cert(CvmSubprocessClient(), ledger, config, ledger.get(bid))
+    if r.error:
+        print("ERROR:", r.error)
+        return 1
+    for k in r.theirs:
+        print(f"  {k:12s} theirs {r.theirs[k]}  mine {r.mine.get(k, '-')}  {'equal' if r.equal.get(k) else 'DIFFER'}")
+    print("same request parsed:", all(r.equal[k] for k in ("in:term", "in:session", "in:manifest")),
+          "| same installation:", all(r.equal[k] for k in ("stack", "self", "version")))
+    return 0 if r else 1
+
+
 def cmd_list(args, ledger, config) -> int:
     blessed = {b.cert_bid: key for _tx, key, b in blessings(ledger)}
     for tx, rec in cert_bundles(ledger):
@@ -209,13 +240,16 @@ def main() -> int:
     s = sub.add_parser("show", help="a bundle's certified slots and the cert bundles they equal")
     s.add_argument("bid", nargs="?")
     s.add_argument("--latest", metavar="PROTOCOL_ID")
+    rp = sub.add_parser("reproduce", help="SELFCERT over a bundle's archived request on this CVM; compare the six slots")
+    rp.add_argument("bid", nargs="?")
+    rp.add_argument("--latest", metavar="PROTOCOL_ID")
     sub.add_parser("list", help="cert bundles and blessings")
     sub.add_parser("catalog", help="what this CVM release can certify")
     args = ap.parse_args()
     config = LedgerConfig()
     ledger = None if args.cmd == "catalog" else open_ledger(args, config)
     return {"certify": cmd_certify, "bless": cmd_bless, "audit": cmd_audit, "show": cmd_show,
-            "list": cmd_list, "catalog": cmd_catalog}[args.cmd](args, ledger, config)
+            "reproduce": cmd_reproduce, "list": cmd_list, "catalog": cmd_catalog}[args.cmd](args, ledger, config)
 
 
 if __name__ == "__main__":

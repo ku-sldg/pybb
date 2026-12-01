@@ -25,6 +25,7 @@ from pybb.attestation.ledger import (
 )
 from pybb.attestation.ledger_cert import (
     bless,
+    reproduce_cert,
     cert_bundles,
     cert_goldens_for_stored,
     cert_view_of,
@@ -319,3 +320,24 @@ def test_blessings_are_per_protocol_because_the_stack_is_the_manifests_asps(prot
     with pytest.raises(LedgerError, match="no blessing of a temp_control_aadl_slang_l1a cert bundle"):
         from pybb.attestation.ledger_cert import cert_reference
         cert_reference(ledger, config, ledger.get(r.cert_bid), None)
+
+
+def test_request_blobs_are_the_bytes_as_sent_and_reproduce_the_certification(proto, config, tmp_path, asps):
+    """Plan T.2: the archived request is `json.dumps` of what the client wrote,
+    not canonical JSON (the CVM's decoder is key-order sensitive), and a
+    verifier's own SELFCERT over those blobs reproduces the six slots."""
+    ledger = FileLedger(tmp_path / "ledger.jsonl")
+    client = _cert_client(asps)
+    r = attest(client, proto, ledger, config, archive=_archiver(tmp_path))
+    assert r.error == ""
+    m = ledger.get(r.bid)
+    sent = client.requests[0]
+    assert Path(m.request.term.locations[0].path).read_bytes() == json.dumps(sent["TERM"]).encode()
+    assert Path(m.request.session.locations[0].path).read_bytes() == json.dumps(sent["ATTESTATION_SESSION"]).encode()
+    rep = reproduce_cert(_cert_client(asps), ledger, config, m)
+    assert rep and rep.certified and all(rep.equal.values()), rep
+    # a different installation: inputs still reproduce, the stack does not
+    Path(asps[0]).write_bytes(b"rebuilt elsewhere")
+    rep2 = reproduce_cert(_cert_client(asps), ledger, config, m)
+    assert rep2 and rep2.equal["in:term"] and not rep2.equal["stack"]
+    assert not reproduce_cert(_cert_client(asps), ledger, config, m.model_copy(update={"request": None}))

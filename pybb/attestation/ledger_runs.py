@@ -285,16 +285,26 @@ def _blob_copy(root: Path, data: bytes, ext: str = ".json") -> Path:
     return blob
 
 
+def request_bytes(obj: Any) -> bytes:
+    """The bytes the CVM is handed for `obj`: `json.dumps` with its defaults,
+    exactly as `CvmSubprocessClient._write_temp` writes the request and
+    manifest files. NOT canonical JSON: the CVM's decoder is sensitive to
+    key order inside constructor objects (plan T.2), so a re-sorted copy of
+    a term would not parse."""
+    return json.dumps(obj).encode("utf-8")
+
+
 def request_files(request: dict, manifest: dict, config: LedgerConfig) -> RequestFiles:
     """Archive the request's TERM, ATTESTATION_SESSION and the manifest as
-    content-addressed canonical JSON blobs (plan T.2): what the CVM parsed
-    and `cvm:input` digested, stated on the record so anyone can reproduce
-    the digests (`SELFCERT` over them) or re-run the protocol."""
+    content-addressed `json` blobs holding the bytes as sent (plan T.2):
+    what the CVM parsed and `cvm:input` digested, stated on the record so
+    anyone can reproduce the digests (`SELFCERT` over them,
+    `ledger_cert.reproduce_cert`) or re-run the protocol."""
     root = blob_root(config)
     stores = remote_stores(config)
 
     def one(obj: Any) -> BlobRef:
-        data = canonical_json(obj)
+        data = request_bytes(obj)
         return blob_ref(str(_blob_copy(root, data)), data, encoding="json", remote_stores=stores)
 
     return RequestFiles(term=one(request["TERM"]), session=one(request["ATTESTATION_SESSION"]), manifest=one(manifest))

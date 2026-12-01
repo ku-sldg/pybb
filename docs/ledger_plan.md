@@ -2949,7 +2949,7 @@ approximate one of the six `CERT` facts goes.
 | `config: ConfigInfo` | **removed** with the model: `fingerprint`/`settings` are slots, `files` becomes `request`, `constructors` becomes `constructor` |
 | roles `stack`, `config` | **merged** into one role **`cert`**: a `SELFCERT` bundle, carrying stack detail and the three input digests at once |
 | `constructor` | **added** on `cert` bundles: which of the six session variants (M) the digested request was; empty for a stack-only certification |
-| `request: RequestFiles` | **added** on every bundle pybb writes: `term`, `session`, `manifest` as content-addressed `json` blobs, exactly as sent to the CVM. What `cvm:input` digested, so anyone reproduces the digests by `SELFCERT` over them and can re-run the protocol. Evidence is not archived twice: an appraisal's input package is named by `inputs` |
+| `request: RequestFiles` | **added** on every bundle pybb writes: `term`, `session`, `manifest` as content-addressed `json` blobs, the bytes exactly as sent to the CVM (`json.dumps`, not `canonical_json`: the CVM's JSON decoder is sensitive to key order inside constructor objects — found 2026-12-01 when a re-sorted term failed with "Wrong number of arguments"). What `cvm:input` digested, so anyone reproduces the digests by `SELFCERT` over them (`ledger_cert.reproduce_cert`, `ledger_cert.py reproduce`) and can re-run the protocol. Evidence is not archived twice: an appraisal's input package is named by `inputs` |
 | `blob` | unchanged in shape; its bytes are `PAYLOAD`. `CERT` and `PROTOCOL` are re-cut from it (`describe_package`) and never stored |
 | `golden_provenance.source` | literal `claim` becomes **`cert`**, `ref` a `bundle/<cert bid>` |
 | `blessing/<cert bid>` | reduced to `cert_bid`, `note`: `targets`, `goldens`, `fingerprint` were slot copies |
@@ -3051,6 +3051,22 @@ compares across writers only for the same manifest. (An installation-wide
 stack would need pybb to send a manifest naming every binary in `asp_bin`,
 which decision T.10.9 rejected: the manifest is the AM's declared
 capability.)
+
+### T.7b A verifier's walk (run 2026-12-01 against `pybb2`)
+
+For the newest verification measurement: (1) verified read of the record;
+(2) fetch by stated location, bytes hash to `blob_sha256`; (3) re-cut CERT
+and PROTOCOL from the signed PAYLOAD (24 slots = sig + 6 + 17); (4) OpenSSL
+verifies the outer signature over CERT ++ PROTOCOL with the key whose
+fingerprint is `committer_fp`; (5) `verify_cert`: stack and inputs equal the
+blessed cert bundle; (6) the blessed cert bundle's 12 per-binary digests
+equal the verifier's local binaries, `self` equals its CVM, and `stack`
+recomputes from the per-binary slots; (7) `reproduce`: the verifier's own
+CVM's SELFCERT over the archived request gives the same six digests; (8) a
+CVM-judged later appraisal (six `goldenbytes_appr` verdicts over the branch,
+goldens from blessing and cert) and (9) an audit of the cert bundle against
+its blessing both pass and land on the ledger. Only (4) and (6) involve any
+hashing outside the CVM, and both are cross-checks of CVM output.
 
 ### T.8 Against Q
 

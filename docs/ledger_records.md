@@ -205,9 +205,12 @@ One per restore of a ledger from the evidence repo.
 `path` (file path, or `blobs/<sha256>.json[.gz]` inside the store).
 
 **RequestFiles** (plan T.2): `term`, `session`, `manifest` — three BlobRefs
-(`encoding: json`), the canonical JSON of the request's `TERM`,
-`ATTESTATION_SESSION` and the manifest. The archived evidence is named by
-`inputs`, never duplicated here.
+(`encoding: json`) holding the bytes exactly as sent to the CVM
+(`json.dumps` of what pybb built, NOT canonical JSON: the CVM's decoder is
+sensitive to key order inside constructor objects, so a re-sorted term would
+not parse). `ledger_cert.py reproduce <bid>` runs `SELFCERT` over them on
+the verifier's own CVM and compares the six slots. The archived evidence is
+named by `inputs`, never duplicated here.
 
 **NonceInfo**: `asp` (`generate_nonce`), `b64` (the nonce bytes).
 
