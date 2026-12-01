@@ -149,7 +149,7 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
     assert audit.input_role == "appraisal" and audit.assurance == "signed+nonce"
     of_live = ledger.appraisals_of(live.appraisal_bid)
     assert len(of_live) == 1 and of_live[0].inputs[0].bid == live.appraisal_bid
-    assert of_live[0].verdict.interpreter.kind == "legacy-walker"
+    assert of_live[0].verdict.interpreter == "legacy-walker"
     prov = of_live[0].golden_provenance
     assert prov[0] == GoldenProvenance(source="bundle", ref=f"bundle/{live.bid}", asp="hashevidence")
     # the appraisal package's own claim branch was judged against the files it archived (plan P.5)
@@ -347,7 +347,7 @@ def test_combined_shape_against_the_real_cvm(tmp_path, config):
     assert r.error == "", r.error
     assert r.passed and [c.appr_asp for c in r.components] == ["goldenbytes_appr"] * 4
     m, a = ledger.get(r.bid), ledger.get(r.appraisal_bid)
-    assert m.shape == "combined" and m.blob.derived_from == a.bid
+    assert m.shape == "combined" and a.shape == "combined"
     assert a.inputs[0].binding_hash == m.rawev_sha256 and m.assurance == a.assurance == "signed+nonce"
 
     later = appraise_bundle(client, proto, ledger, config, m.bid, archive=archive)

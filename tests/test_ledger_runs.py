@@ -164,7 +164,7 @@ def test_attest_with_ledger_commits_a_full_run(proto, config, tmp_path):
     assert r.ledger_ref == f"bundle/{r.appraisal_bid}"
     assert m.role == "measurement" and m.protocol_id == proto.protocol_id and m.freshness == "post-hoc"
     assert m.assurance == "signed+nonce" and m.nonce.asp == "generate_nonce" and m.bid == sha256_hex(base64.b64decode(m.nonce.b64))
-    assert m.signature == __import__("pybb.attestation.ledger", fromlist=["SignatureInfo"]).SignatureInfo(present=True, asp="sig", signer_fp=None)
+    assert m.signature == __import__("pybb.attestation.ledger", fromlist=["SignatureInfo"]).SignatureInfo(asp="sig")
     assert m.blob.blob_sha256 == sha256_hex(Path(archived["response"]).read_bytes())
     assert [l.store for l in m.blob.locations] == ["local"] and m.appraiser_id == "ap-test"
     assert m.verdict is None and m.inputs is None
@@ -174,7 +174,7 @@ def test_attest_with_ledger_commits_a_full_run(proto, config, tmp_path):
         bid=m.bid, binding_hash=m.rawev_sha256)]
     assert a.verdict.passed and a.verdict.components_total == 6 and a.verdict.failing == []
     assert a.verdict.components_blob.blob_sha256 == sha256_hex(Path(archived["components"]).read_bytes())
-    assert a.verdict.interpreter.kind in ("verified-summary", "legacy-walker")
+    assert a.verdict.interpreter in ("verified-summary", "legacy-walker")
     assert ledger.appraisals_of(m.bid) == [a] and ledger.exists(f"judged_by/{m.bid}/{a.bid}")
     assert len(ledger) == 1  # one batch
 
@@ -415,7 +415,7 @@ def test_attest_combined_yields_the_split_artifacts_from_one_run(proto, config, 
     assert [c.appr_asp for c in r.components] == ["goldenbytes_appr"] * 4  # M only: no sig/nonce verdicts
     m, a = ledger.get(r.bid), ledger.get(r.appraisal_bid)
     assert m.shape == a.shape == "combined" and m.role == "measurement" and a.role == "appraisal"
-    assert m.blob.derived_from == a.bid and a.blob.derived_from is None
+    assert m.shape == "combined" and a.inputs[0].bid == m.bid
     assert a.inputs == [InputRef(bid=m.bid, binding_hash=m.rawev_sha256)]
     assert a.verdict.passed and a.verdict.components_total == 4
     assert ledger.appraisals_of(m.bid) == [a] and len(ledger) == 1

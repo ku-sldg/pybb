@@ -62,7 +62,18 @@ from .ledger_common import (  # noqa: F401  (re-exported)
 import json  # noqa: E402
 
 SCHEMA = "pybb-ledger/v2"
-Role = Literal["measurement", "appraisal", "provision", "challenge", "stack", "config"]
+Role = Literal["measurement", "appraisal", "provision", "stack", "config"]
+
+
+def assurance_of(signed: bool, nonced: bool) -> AssuranceLevel:
+    """The assurance level a package reaches from what it carries."""
+    if signed and nonced:
+        return "signed+nonce"
+    if signed:
+        return "signed"
+    if nonced:
+        return "nonce"
+    return "none"
 
 
 # ── record schema (plan section K) ───────────────────────────────────────────
@@ -109,16 +120,14 @@ class NonceInfo(BaseModel):
 
     asp: str
     b64: str
-    bytes: int
 
 
 class SignatureInfo(BaseModel):
-    """That, and by which ASP, the package is signed, and whose key pybb
-    trusts. Position-free (plan L)."""
+    """By which ASP the package is signed. Absent from a record when the
+    package carries no signature; the verifying key is the envelope's
+    `committer_fp`. Position-free (plan L)."""
 
-    present: bool
-    asp: Optional[str] = None
-    signer_fp: Optional[str] = None
+    asp: str
 
 
 class Location(BaseModel):
@@ -137,9 +146,6 @@ class BlobRef(BaseModel):
     blob_bytes: int
     encoding: str = "gzip+json"
     locations: List[Location] = []
-    # set when pybb assembled these bytes from a span of another bundle's
-    # package (the lifted P of a `combined` run, plan M.2): that bundle's id
-    derived_from: Optional[str] = None
 
 
 class InputRef(BaseModel):
@@ -158,19 +164,16 @@ class FailingComponent(BaseModel):
     reason: str = ""
 
 
-class Interpreter(BaseModel):
-    kind: Literal["verified-summary", "legacy-walker"]
-    tool: str = ""
+Interpreter = Literal["verified-summary", "legacy-walker"]
 
 
 class Verdict(BaseModel):
-    """An appraisal bundle's reading (plan K decision 2)."""
+    """An appraisal bundle's reading (plan K decision 2). The number of
+    failures is `len(failing)`."""
 
     passed: bool
     components_total: int = 0
-    components_failed: int = 0
     failing: List[FailingComponent] = []
-    components_sha256: str = ""
     components_blob: Optional[BlobRef] = None
     interpreter: Interpreter
 
@@ -178,15 +181,6 @@ class Verdict(BaseModel):
 class ProvisionInfo(BaseModel):
     golden_ts: str = ""
     targets: int = 0
-
-
-class ChallengeInfo(BaseModel):
-    """Section G (planned): the appraiser's pre-registered challenge."""
-
-    requested_protocol: str = ""
-    requester: str = ""
-    issued_at: str = ""
-    expires_at: str = ""
 
 
 class StackInfo(BaseModel):
@@ -279,11 +273,9 @@ class BundleRecord(LedgerRecord):
     rawev_count: int
     rawev_sha256: str
     nonce: Optional[NonceInfo] = None  # None only on legacy nonce-less provisioning bundles
-    signature: SignatureInfo
-    assurance: AssuranceLevel
-    freshness: Freshness = "post-hoc"
-    exception_reason: Optional[str] = None
-    error: str = ""  # measurement whose appraisal never happened: why
+    signature: Optional[SignatureInfo] = None  # None when the package is unsigned
+    exception_reason: Optional[str] = None  # set when the run committed below `min_assurance` by exception
+    error: str = ""  # plan N.4: a measurement whose live appraisal run failed, recorded alone: why
     # the term shape that produced this package (plan M.3a): `split`,
     # `combined`, `measure` (provisioning); None on foreign or legacy bundles
     shape: Optional[str] = None
@@ -292,8 +284,6 @@ class BundleRecord(LedgerRecord):
     verdict: Optional[Verdict] = None
     golden_provenance: Optional[List[GoldenProvenance]] = None  # appraisal only (plan P.11)
     provision: Optional[ProvisionInfo] = None
-    state: Optional[str] = None
-    challenge: Optional[ChallengeInfo] = None
     # run context (plan O): stack / config bundles describe themselves
     stack: Optional[StackInfo] = None
     config: Optional[ConfigInfo] = None
@@ -305,8 +295,6 @@ class BundleRecord(LedgerRecord):
         if self.nonce is not None:
             if sha256_hex(base64.b64decode(self.nonce.b64)) != self.bid:
                 raise ValueError("bid is not sha256 of the nonce bytes")
-            if len(base64.b64decode(self.nonce.b64)) != self.nonce.bytes:
-                raise ValueError("nonce.bytes disagrees with the nonce length")
         elif self.bid is not None:
             raise ValueError("a bundle without a nonce has no bid (legacy bundles key by blob hash)")
         if self.role == "appraisal":
@@ -315,16 +303,10 @@ class BundleRecord(LedgerRecord):
             if not self.golden_provenance:
                 raise ValueError("an appraisal bundle needs golden_provenance")
         else:
-            if self.inputs and self.role != "challenge" and self.role != "measurement":
+            if self.inputs:
                 raise ValueError(f"a {self.role} bundle takes no inputs")
             if self.verdict is not None or self.golden_provenance:
                 raise ValueError(f"a {self.role} bundle carries no verdict")
-        if self.role == "measurement" and self.inputs and len(self.inputs) != 1:
-            raise ValueError("a challenged measurement names exactly one challenge bundle")
-        if self.role == "challenge" and not self.state:
-            raise ValueError("a challenge bundle needs a state")
-        if self.role != "challenge" and (self.state or self.challenge):
-            raise ValueError(f"a {self.role} bundle has no challenge state")
         if self.stack is not None and self.role != "stack":
             raise ValueError(f"a {self.role} bundle carries no stack info")
         if self.config is not None and self.role != "config":
@@ -336,6 +318,19 @@ class BundleRecord(LedgerRecord):
     @property
     def key_id(self) -> str:
         return self.bid if self.bid else f"sha256:{self.blob.blob_sha256}"
+
+    @property
+    def assurance(self) -> AssuranceLevel:
+        """What the package carries, read off the record (plan S.1): a
+        signature, a nonce, both or neither."""
+        return assurance_of(self.signature is not None, self.nonce is not None)
+
+    @property
+    def freshness(self) -> Freshness:
+        """What the nonce proves: `post-hoc` (binding, uniqueness, order; the
+        appraiser first learned it from the package) or `none`. Section G's
+        `pre-registered` challenge is the planned third value."""
+        return "post-hoc" if self.nonce is not None else "none"
 
 
 class JudgedByRecord(LedgerRecord):
@@ -594,8 +589,11 @@ class PackageDescription(BaseModel):
     bid: Optional[str] = None
     nonce_b64: Optional[str] = None
     signature_ref: Optional[SlotRef] = None  # where the signature sits (reading only)
-    signature: SignatureInfo  # position-free, as recorded
-    assurance: AssuranceLevel
+    signature: Optional[SignatureInfo] = None  # position-free, as recorded; None when unsigned
+
+    @property
+    def assurance(self) -> AssuranceLevel:
+        return assurance_of(self.signature is not None, self.nonce is not None)
 
     def span_for(self, asp: str, asp_targid: Optional[str] = None) -> Optional[SlotSpan]:
         for sp in self.spans:
@@ -644,18 +642,9 @@ def describe_package(payload: list, session: dict,
     if sigs:
         sp = sigs[0]
         signature_ref = SlotRef(slot=sp.start, asp=sp.asp, asp_targid=sp.asp_targid)
-        signature = SignatureInfo(present=True, asp=sp.asp)
+        signature = SignatureInfo(asp=sp.asp)
     else:
-        signature = SignatureInfo(present=False)
-
-    if signature.present and nonce_ref:
-        assurance: AssuranceLevel = "signed+nonce"
-    elif signature.present:
-        assurance = "signed"
-    elif nonce_ref:
-        assurance = "nonce"
-    else:
-        assurance = "none"
+        signature = None
 
     return PackageDescription(
         rawev_count=len(raw),
@@ -667,7 +656,6 @@ def describe_package(payload: list, session: dict,
         nonce_b64=nonce_b64,
         signature_ref=signature_ref,
         signature=signature,
-        assurance=assurance,
     )
 
 

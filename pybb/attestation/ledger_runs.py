@@ -63,7 +63,6 @@ from .ledger import (
     NonceInfo,
     PackageDescription,
     ProvisionInfo,
-    SignatureInfo,
     StackInfo,
     ConfigFile,
     ConfigInfo,
@@ -559,9 +558,7 @@ def interpret_appraisal(appraisal_payload: list, protocol: Any) -> Union[List[Co
 def interpreter_used() -> Interpreter:
     from . import summarizer
 
-    if summarizer.available():
-        return Interpreter(kind="verified-summary", tool="copland-evidence-tools")
-    return Interpreter(kind="legacy-walker", tool="pybb.attestation.appraisal")
+    return "verified-summary" if summarizer.available() else "legacy-walker"
 
 
 # ── bundles: the one record builder (plan K.1) ───────────────────────────────
@@ -648,9 +645,6 @@ def key_fingerprint(path: str) -> str:
         return ""
 
 
-def _components_json(components: List[ComponentResult]) -> bytes:
-    return canonical_json([c.model_dump(mode="json") for c in components])
-
 
 def _run(client: Any, protocol: Any, request: dict) -> dict:
     return client.run_protocol(protocol.model_copy(update={"prebuilt_request": request}))
@@ -688,7 +682,7 @@ def build_bundle_record(role: str, lp: Any, payload: list, desc: PackageDescript
                         golden_provenance: Optional[List[GoldenProvenance]] = None,
                         provision: Optional[ProvisionInfo] = None,
                         exception_reason: Optional[str] = None,
-                        error: str = "", shape: Optional[str] = None,
+                        shape: Optional[str] = None,
                         request: Optional[dict] = None,
                         stack: Optional[StackInfo] = None,
                         config_info: Optional[ConfigInfo] = None,
@@ -720,10 +714,7 @@ def build_bundle_record(role: str, lp: Any, payload: list, desc: PackageDescript
     env = record_env(config)
     nonce: Optional[NonceInfo] = None
     if desc.nonce is not None and desc.nonce_b64 is not None:
-        nonce = NonceInfo(asp=desc.nonce.asp, b64=desc.nonce_b64,
-                          bytes=len(base64.b64decode(desc.nonce_b64)))
-    sig = desc.signature.model_copy(update={"signer_fp": env["committer_fp"] or None}) \
-        if desc.signature.present else SignatureInfo(present=False)
+        nonce = NonceInfo(asp=desc.nonce.asp, b64=desc.nonce_b64)
     term = request["TERM"] if request is not None else lp.term
     session = request["ATTESTATION_SESSION"] if request is not None else lp.session
     return BundleRecord(
@@ -732,9 +723,8 @@ def build_bundle_record(role: str, lp: Any, payload: list, desc: PackageDescript
         session_sha256=sha256_hex(canonical_json(session)),
         manifest_sha256=sha256_hex(canonical_json(lp.manifest)),
         response_sha256=desc.response_sha256, blob=blob, rawev_count=desc.rawev_count,
-        rawev_sha256=desc.rawev_sha256, nonce=nonce, signature=sig, assurance=desc.assurance,
-        freshness="post-hoc" if nonce else "none", exception_reason=exception_reason,
-        error=error, shape=shape, inputs=inputs, verdict=verdict,
+        rawev_sha256=desc.rawev_sha256, nonce=nonce, signature=desc.signature,
+        exception_reason=exception_reason, shape=shape, inputs=inputs, verdict=verdict,
         golden_provenance=golden_provenance, provision=provision,
         stack=stack, config=config_info, claim=claim, **env)
 
@@ -743,9 +733,7 @@ def verdict_from(components: List[ComponentResult], interpreter: Interpreter,
                  components_blob: Optional[BlobRef] = None) -> Verdict:
     failing = [FailingComponent(targ_id=c.targ_id, appr_asp=c.appr_asp, reason=c.reason)
                for c in components if not c.passed]
-    return Verdict(passed=overall_verdict(components), components_total=len(components),
-                   components_failed=len(failing), failing=failing,
-                   components_sha256=sha256_hex(_components_json(components)),
+    return Verdict(passed=overall_verdict(components), components_total=len(components), failing=failing,
                    components_blob=components_blob, interpreter=interpreter)
 
 
@@ -823,7 +811,7 @@ def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerC
         out.error = "combined package carries no appraiser nonce"
         return out
     out.bid, out.appraisal_bid, out.assurance = raw_desc.bid, appr_desc.bid, raw_desc.assurance
-    if archive:  # P as a response of its own, assembled by pybb (blob.derived_from says so)
+    if archive:  # P as a response of its own, assembled by pybb (`shape: combined` says so)
         out.evidence_ref = archive({"TYPE": "RESPONSE", "ACTION": "RUN", "SUCCESS": True, "PAYLOAD": p_payload},
                                    pid, "response")
 
@@ -852,7 +840,6 @@ def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerC
     try:
         stores = remote_stores(config)
         p_blob = blob_ref(out.evidence_ref, remote_stores=stores)
-        p_blob = p_blob.model_copy(update={"derived_from": appr_desc.bid})
         crec = claim_record(claim, branch_files, config)
         measurement = build_bundle_record("measurement", lp, p_payload, raw_desc, p_blob, config,
                                           exception_reason=exception_reason, shape="combined", request=req,
@@ -1465,8 +1452,7 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
     rep.passed = overall_verdict(components)
     rep.golden_provenance = [GoldenProvenance(source="bundle", ref=f"bundle/{judged.key_id}", asp="hashevidence"),
                              *branch_prov]
-    interp = Interpreter(kind="legacy-walker", tool="pybb.attestation.ledger_runs.components_from_layout")
-    _commit_appraisal(ledger, ap, target, audit_payload, ad, components, rep, config, interp, req,
+    _commit_appraisal(ledger, ap, target, audit_payload, ad, components, rep, config, "legacy-walker", req,
                       claim_record(claim, branch_files, config))
     return rep
 

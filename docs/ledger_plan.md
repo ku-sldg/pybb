@@ -2620,6 +2620,63 @@ Readers: reproduce a judgment; list every stack appraisal held to
 names a record written after it or a claim from another writer; explain a
 failing component by the entry covering its target.
 
+## S. Bundle record field review (2026-11-30)
+
+A field-by-field pass over `bundle/<bid>` (32 top-level members plus nested
+models), asking of each: who writes it, who reads it, and whether another
+field already says the same thing. Rule: a record states what cannot be
+re-derived from the record itself; anything that is a function of other
+members becomes a property, anything nothing writes or reads goes.
+
+### S.1 Removed (pure functions of other members)
+
+| member | why |
+|---|---|
+| `assurance` | exactly `(signature present, nonce present)`; now a `@property` of the same name, so readers and the SQL mirror column are unchanged |
+| `freshness` | `post-hoc` iff the bundle has a nonce; section G's `pre-registered` will also be derivable (a measurement with an input). Property |
+| `signature.present` | `signature` is now optional like `nonce`: absent when the package is unsigned |
+| `signature.signer_fp` | always the envelope's `committer_fp` |
+| `nonce.bytes` | `len(b64decode(b64))` |
+| `verdict.components_failed` | `len(failing)` |
+| `verdict.components_sha256` | never read; `components_blob.blob_sha256` names the archived list |
+| `blob.derived_from` | `shape == combined` on a measurement says it; the appraisal is the `judged_by/` row. Only tests read it |
+
+### S.2 Removed (dead or stale)
+
+| member | why |
+|---|---|
+| `state`, `challenge`, role `challenge`, `ChallengeInfo` | section G, unimplemented; G adds them back in whatever shape it needs (no back-compat during design, P.9.8). With them goes the "challenged measurement takes one input" rule: `inputs` is appraisal-only |
+| `verdict.interpreter.tool` | its identity reference (`tooling`, B.8) was retired by O; `interpreter` is now the bare kind literal |
+| `tooling` | gone from the model since O; removed from `ledger_records.md` |
+
+### S.3 Kept as decided earlier
+
+`rawev_count`, `nonce.asp`, `signature.asp` (L.5); `exception_reason`
+(write-only, but the only trace that the assurance policy was bypassed);
+`pybb_version`; `error` (first listed for removal as unwritten — wrongly: the
+N.4 branch sets it by `model_copy` on the measurement a failed appraisal run
+leaves behind, and only `extra="allow"` kept the test green while the member
+was gone); `response_sha256` (the one hash two writers can agree on
+without trusting the nonce); `InputRef.binding_hash` (record-level
+cross-check, L.1); `shape` (one bit beyond `role`: the `combined` layout).
+
+### S.4 Open (design questions, not taken here)
+
+1. The three pins `term_sha256`/`session_sha256`/`manifest_sha256` equal
+   `claim.files[claim:term|session|manifest].blob.blob_sha256` on every
+   run bundle (same canonical bytes, written by the branch writer). Keep
+   flat, derive from the claim, or group under one `pins` member.
+2. `ContextClaim`'s six flat `stack_*`/`config_*` members could nest as
+   `claim.json` does (`{stack: {bid, fingerprint, measured_at}, config: {…}}`).
+
+### S.5 Code impact
+
+`ledger.py` (models, validator, `describe_package`), `ledger_runs.py`
+(`build_bundle_record`, `verdict_from`, `interpreter_used`), `ledger_immudb.py`
+(`mirror_row` reads the properties; the `freshness` column is dropped),
+`examples/appraise_from_ledger.py`, `ledger_records.md`, tests. `pybb2`
+recreated.
+
 ## Order of work
 
 1. A + `FileLedger` + unit tests (ledger shape settles independent of immudb).
@@ -2636,6 +2693,7 @@ failing component by the entry covering its target.
 12. N (measure now, appraise later; `Measured`/`Appraised`) — implemented 2026-11-20.
 13. O (stack and configuration evidence; operator-commanded; retires B.8's blessing) — implemented 2026-11-20; precedes G, whose remote attester needs its own stack lineage.
 14. P (CVM-computed fingerprints, the measured claim branch, context claims and refresh policy) — implemented 2026-11-23 in three stages.
+17. S (bundle record field review: derived members become properties, dead ones go) — implemented 2026-11-30.
 
 ## Decisions (all resolved 2026-11-17)
 

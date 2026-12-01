@@ -13,7 +13,7 @@ Five kinds, five key shapes:
 
 | key | kind | one per |
 |---|---|---|
-| `bundle/<bid>` (legacy: `bundle/sha256:<blob hash>`) | `bundle` | CVM run output: a measurement, an appraisal, a provisioning bundle, a `stack` or `config` context bundle (plan O), a (planned) challenge |
+| `bundle/<bid>` (legacy: `bundle/sha256:<blob hash>`) | `bundle` | CVM run output: a measurement, an appraisal, a provisioning bundle, a `stack` or `config` context bundle (plan O) |
 | `judged_by/<bid>/<appraisal bid>` | `judged_by` | appraisal, pointing from the bundle it judged |
 | `mirror/<store>/<state_tx>` | `mirror` | push to an evidence store |
 | `restore/<created_at>` | `restore` | restore of the ledger from a mirror |
@@ -45,7 +45,7 @@ hashed and laid out. What the bundle is evidence *of* is its `role` and its
 
 | field | type | description |
 |---|---|---|
-| `role` | `measurement`, `appraisal`, `provision`, `challenge`, `stack`, `config` | a measurement of the target system; an appraisal of another bundle; a provisioning bundle (signed golden baseline); a pre-registered challenge (section G, planned); the CVM/asp-libs installation measured by the CVM (`stack`, plan O.1); one protocol's exact inputs measured by the CVM (`config`, plan O.2) |
+| `role` | `measurement`, `appraisal`, `provision`, `stack`, `config` | a measurement of the target system; an appraisal of another bundle; a provisioning bundle (signed golden baseline); the CVM/asp-libs installation measured by the CVM (`stack`, plan O.1); one protocol's exact inputs measured by the CVM (`config`, plan O.2). Section G's pre-registered challenge will add a role |
 | `protocol_id` | string | the protocol configuration the run belongs to (for an appraisal: the protocol it appraises; for a `config` bundle: the protocol it describes; a `stack` bundle: `attestation_stack`) |
 | `term_sha256`, `session_sha256`, `manifest_sha256` | hex | hashes of the **canonical term, session and manifest pybb placed in the request the CVM ran** (plan O.3; before O the term pin was of the raw `term.json`). A `config` bundle's `input:<constructor>:<term|session|manifest>` targets measure exactly those bytes, so a reader joins a run to its configuration by hash equality. For an appraisal they pin the **appraisal policy** (companion map, goldens) |
 | `response_sha256` | hex | hash of the package's canonical JSON; the stable identity of the evidence |
@@ -53,21 +53,17 @@ hashed and laid out. What the bundle is evidence *of* is its `role` and its
 | `rawev_count` | int | number of RawEv slots |
 | `rawev_sha256` | hex | sha256 over the flattened RawEv bytes, which is what the `hashevidence` ASP computes; an appraisal's binding compares to it |
 | `nonce` | NonceInfo or absent | the run's nonce: the ASP that drew it and the bytes in clear (unpredictability before use is what matters, not secrecy after); absent only on legacy nonce-less provisioning bundles |
-| `signature` | SignatureInfo | that the package is signed, by which ASP, and by whose key |
-| `assurance` | `signed+nonce`, `signed`, `nonce`, `none` | computed from the package as produced |
-| `freshness` | `post-hoc`, `pre-registered`, `none` | what the nonce proves: `post-hoc` today (binding, uniqueness, order; not a challenge) |
+| `signature` | SignatureInfo or absent | by which ASP the package is signed; absent when it is unsigned. The verifying key is the envelope's `committer_fp` |
 | `exception_reason` | string or absent | set only when the run committed below the configured minimum assurance through an explicit exception |
-| `tooling` | ToolingRef or absent | legacy (plan B.8, retired by O): the tooling blessing in force; readable on old bundles, never written again. Runs now carry **no pointer** to their context — see "What a reader derives" below |
-| `error` | string | non-empty on a measurement whose live appraisal never happened: why |
+| `error` | string | non-empty on a measurement whose live appraisal run failed (plan N.4): the measurement is recorded alone, with why |
 | `shape` | string or absent | the term constructor that produced the package (plan M, N.5): `measure` (a measurement run, from the split flow, a measurement-only run, or provisioning), `appraise` (any appraisal run), `combined` (the one-run shape); absent on legacy or foreign bundles. Readers use it to pick the session typing a package lays out under |
-| `inputs` | list of InputRef, appraisal only (and a challenged measurement) | the bundles this run took as initial evidence: an appraisal names the one bundle it judged; a challenged measurement names its challenge |
+| `inputs` | list of InputRef, appraisal only | the bundles this run took as initial evidence: an appraisal names the one bundle it judged |
 | `verdict` | Verdict, appraisal only | the reading of this appraisal package |
 | `claim` | ContextClaim or absent | on measurement and appraisal bundles pybb writes: the writer's claim of the stack and configuration the run was made under (plan P.3), measured into the run's claim branch (P.2). Absent on stack and config bundles and on bundles from other writers |
 | `golden_provenance` | list of GoldenProvenance, appraisal only | where the goldens the CVM compared against came from (plan P.11); required and non-empty on every appraisal. There are no kinds of appraisal: live, first-later and audit are positions in the chain `judged_by/<bid>/…` (same transaction as the input; no earlier appraisal; a later one or an input that is itself an appraisal, stack or config), and a policy is its `session_sha256` |
 | `provision` | ProvisionInfo, provision only | goldens timestamp and target count |
 | `stack` | StackInfo, stack only | `plc` (the Copland place the CVM ran as), `executables` (CVM, summarizer and ASP executables measured), `fingerprint` (the package's `H_bin` slot: the CVM's `hashevidence` over the binaries' and key's digests in term order, base64) and `invocation` (the `stack:invocation` slot, the digest of `cvm_config.json`). Slot copies, never computed by pybb (plan P.1) |
 | `config` | ConfigInfo, config only | `constructors` (the term constructors whose inputs were measured), `files` (`[{targ_id, blob}]`: each materialized input archived as a content-addressed `json` blob, so a reader can fetch the exact session a package laid out under) and `fingerprint` (the package's `H_cfg` slot) |
-| `state`, `challenge` | challenge only | section G lifecycle (`issued`, `bound`, `consumed`, `expired`) and the challenge's metadata; the only key the appraiser ever writes twice |
 
 **The claim branch** (plan P.2). Every run term pybb builds carries, as its
 left-most branch (`bseq right_path`, so the branch gets empty evidence and
@@ -87,10 +83,19 @@ package's branch is judged against the config bundle the claim names (term,
 session, manifest) and the run's archived branch files (invocation, claim).
 
 Validation: `bid == sha256(nonce bytes)`; an appraisal has `inputs` and a
-`verdict` and a non-empty `golden_provenance`, no other role carries any of them; a challenged
-measurement names exactly one input; a challenge has a `state`; only a
-`stack` bundle carries `stack`, only a `config` bundle carries `config`. A `golden_provenance` ref must be a
-key the ledger holds at commit, like an input.
+`verdict` and a non-empty `golden_provenance`, no other role carries any of
+them; only a `stack` bundle carries `stack`, only a `config` bundle carries
+`config`. A `golden_provenance` ref must be a key the ledger holds at commit,
+like an input.
+
+**Derived, not stored** (plan S.1). Two readings of a bundle are properties
+of the record, never members of it: `assurance` (`signed+nonce`, `signed`,
+`nonce`, `none`: whether `signature` and `nonce` are present) and
+`freshness` (`post-hoc` when the bundle has a nonce — binding, uniqueness,
+order; the appraiser first learned the nonce from the package — else
+`none`; section G's `pre-registered` is the planned third value). The SQL
+mirror's `assurance` column is computed the same way. Runs carry **no
+pointer** to their context — see "What a reader derives" below.
 
 ### What a run writes
 
@@ -205,7 +210,10 @@ One per restore of a ledger from the evidence repo.
 | `blob_bytes` | int | size |
 | `encoding` | string | `gzip+json` (packages, component lists) or `json` (provision bundles) |
 | `locations` | list of Location | every place the bytes are or will be |
-| `derived_from` | hex or absent | set when pybb assembled the bytes from a span of another bundle's package — the signed measurement lifted out of a `combined` run names that run's appraisal bundle |
+
+A measurement lifted out of a `combined` run (plan M.2) is bytes pybb
+assembled from a span of the appraisal package; `shape: combined` on the
+measurement says so, and `judged_by/<mid>/` names that appraisal.
 
 **Location**
 
@@ -226,15 +234,12 @@ not pybb's handling of it.
 |---|---|---|
 | `asp` | string | the ASP that drew it: `generate_nonce` |
 | `b64` | base64 | the nonce bytes |
-| `bytes` | int | nonce length; validated against the bytes |
 
-**SignatureInfo**
+**SignatureInfo** — absent from the record when the package is unsigned.
 
 | field | type | description |
 |---|---|---|
-| `present` | bool | the package has a signature |
-| `asp` | string or null | `sig` or `sig_tpm` |
-| `signer_fp` | string or null | fingerprint of the verifying key |
+| `asp` | string | `sig` or `sig_tpm` |
 
 **InputRef** — a bundle this run took as initial evidence.
 
@@ -248,11 +253,10 @@ not pybb's handling of it.
 | field | type | description |
 |---|---|---|
 | `passed` | bool | overall verdict |
-| `components_total`, `components_failed` | int | appraised components and failures |
+| `components_total` | int | appraised components (the failures are `len(failing)`) |
 | `failing` | list of FailingComponent | the failures with their reasons |
-| `components_sha256` | hex | hash of the full component list |
 | `components_blob` | BlobRef or absent | the archived component list |
-| `interpreter` | Interpreter | how the components were read |
+| `interpreter` | `verified-summary` or `legacy-walker` | how the components were read: the verified summarizer, or pybb's own walker |
 
 Agreement between appraisals of one bundle is a reader's comparison of
 their verdicts under one `session_sha256`, not a recorded field.
@@ -294,9 +298,6 @@ targets: [stack:*]}`; a config audit `{bundle, ref: its own key, targets:
 
 **FailingComponent**: `targ_id`, `appr_asp`, `reason`.
 
-**Interpreter**: `kind` (`verified-summary` or `legacy-walker`), `tool` (a
-name, never a hash; tool identity is the `tooling` reference).
-
 **StackInfo** (stack bundles): `plc`, `executables`, `fingerprint`,
 `invocation`. A stack package's RawEv is `[sig, nonce, H_bin, h_1 … h_n,
 h_term, h_session, h_manifest, h_invocation]`: the binaries and key under a
@@ -317,5 +318,3 @@ sha256, which is also what the `hashfile` target measured), `fingerprint`
 **ProvisionInfo**: `golden_ts` (the goldens' timestamp), `targets` (number of
 golden targets).
 
-**ChallengeInfo** (section G, planned): `requested_protocol`, `requester`,
-`issued_at`, `expires_at`.

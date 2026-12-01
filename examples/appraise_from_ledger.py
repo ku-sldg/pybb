@@ -68,7 +68,7 @@ def show_bundle(ledger, bid: str, indent: str = "") -> None:
     key = f"bundle/{b.key_id}"
     print(f"{indent}{key}{tx(ledger, key)}")
     print(f"{indent}  role={b.role} protocol={b.protocol_id} assurance={b.assurance} freshness={b.freshness} at {b.created_at}")
-    print(f"{indent}  rawev_count={b.rawev_count} signed_by={b.signature.asp} nonce_asp={b.nonce.asp if b.nonce else None}")
+    print(f"{indent}  rawev_count={b.rawev_count} signed_by={b.signature.asp if b.signature else None} nonce_asp={b.nonce.asp if b.nonce else None}")
     print(f"{indent}  blob_sha256={b.blob.blob_sha256}  rawev_sha256={b.rawev_sha256}")
     for loc in b.blob.locations:
         print(f"{indent}  location {loc.store}: {loc.path}")
@@ -93,7 +93,7 @@ def show_bundle(ledger, bid: str, indent: str = "") -> None:
     if b.verdict is not None:
         v = b.verdict
         print(f"{indent}  verdict: passed={v.passed} components={v.components_total} "
-              f"failed={v.components_failed} interpreter={v.interpreter.kind}")
+              f"failed={len(v.failing)} interpreter={v.interpreter}")
         for g in b.golden_provenance or []:
             print(f"{indent}  goldens from {g.source}{' ' + g.ref if g.ref else ''}"
                   f"{' for ' + ', '.join(g.targets) if g.targets else ''}{' (' + g.asp + ')' if g.asp else ''}")

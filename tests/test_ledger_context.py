@@ -453,7 +453,7 @@ def _bundle(**kw) -> dict:
     base = dict(kind="bundle", bid=sha256_hex(nonce), role="measurement", protocol_id="p", response_sha256="r",
                 blob={"blob_sha256": "b", "blob_bytes": 1}, rawev_count=1, rawev_sha256="h",
                 nonce={"asp": "generate_nonce", "b64": base64.b64encode(nonce).decode(), "bytes": 32},
-                signature={"present": True, "asp": "sig"}, assurance="signed+nonce")
+                signature={"asp": "sig"})
     base.update(kw)
     return base
 
@@ -468,7 +468,7 @@ def test_context_role_gates():
     with pytest.raises(ValueError):
         BundleRecord.model_validate(_bundle(role="measurement", golden_provenance=[{"source": "protocol"}]))
     with pytest.raises(ValueError):
-        BundleRecord.model_validate(_bundle(role="stack", verdict={"passed": True, "interpreter": {"kind": "legacy-walker"}}))
+        BundleRecord.model_validate(_bundle(role="stack", verdict={"passed": True, "interpreter": "legacy-walker"}))
 
 
 def test_blessing_record_key_relpath_and_mirror_row():
@@ -485,7 +485,7 @@ def test_blessing_record_key_relpath_and_mirror_row():
         role="appraisal", inputs=[{"bid": "cd" * 32}],
         golden_provenance=[{"source": "blessing", "ref": key_for(b), "targets": ["stack:*"]},
                            {"source": "blessing", "ref": key_for(b), "asp": "hashevidence"}],
-        verdict={"passed": True, "interpreter": {"kind": "verified-summary"}}))
+        verdict={"passed": True, "interpreter": "verified-summary"}))
     assert audit.golden_provenance[1].asp == "hashevidence" and mirror_row(key_for(audit), audit)["input_bid"] == "cd" * 32
 
 

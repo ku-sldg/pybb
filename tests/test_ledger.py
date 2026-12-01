@@ -21,7 +21,6 @@ from pybb.attestation.ledger import (
     FileLedger,
     GoldenProvenance,
     InputRef,
-    Interpreter,
     JudgedByRecord,
     LedgerError,
     LedgerIntegrityError,
@@ -142,7 +141,7 @@ def test_unknown_kind_parses_as_generic_record():
 
 
 def _nonce_info(nonce: bytes) -> NonceInfo:
-    return NonceInfo(asp="generate_nonce", b64=_b64(nonce), bytes=len(nonce))
+    return NonceInfo(asp="generate_nonce", b64=_b64(nonce))
 
 
 def _blob(sha: str = "b" * 64, local: str = "evidence/x/p.response.json.gz", store: str = "github:o/r") -> BlobRef:
@@ -153,8 +152,7 @@ def _blob(sha: str = "b" * 64, local: str = "evidence/x/p.response.json.gz", sto
 def _measurement_bundle(nonce_bytes: bytes = NONCE, protocol: str = "proto", **kw) -> BundleRecord:
     fields = dict(bid=sha256_hex(nonce_bytes), role="measurement", protocol_id=protocol, response_sha256="r" * 64,
                   blob=_blob(), rawev_count=3, rawev_sha256="h" * 64, nonce=_nonce_info(nonce_bytes),
-                  signature=SignatureInfo(present=True, asp="sig"), assurance="signed+nonce",
-                  appraiser_id="ap-1")
+                  signature=SignatureInfo(asp="sig"), appraiser_id="ap-1")
     fields.update(kw)
     return BundleRecord(**fields)
 
@@ -163,11 +161,9 @@ def _appraisal_bundle(of: BundleRecord, nonce_bytes: bytes = None, passed: bool 
     nonce = nonce_bytes or secrets.token_bytes(32)
     fields = dict(bid=sha256_hex(nonce), role="appraisal", protocol_id=of.protocol_id, response_sha256="q" * 64,
                   blob=_blob("c" * 64, "evidence/x/p.appraisal.json.gz"), rawev_count=5, rawev_sha256="g" * 64,
-                  nonce=_nonce_info(nonce), signature=SignatureInfo(present=True, asp="sig"),
-                  assurance="signed+nonce",
+                  nonce=_nonce_info(nonce), signature=SignatureInfo(asp="sig"),
                   inputs=[InputRef(bid=of.key_id, binding_hash=of.rawev_sha256)],
-                  verdict=Verdict(passed=passed, components_total=2, components_failed=0 if passed else 1,
-                                  interpreter=Interpreter(kind="verified-summary", tool="copland-evidence-tools")),
+                  verdict=Verdict(passed=passed, components_total=2, interpreter="verified-summary"),
                   golden_provenance=[GoldenProvenance(source="protocol")], appraiser_id="ap-1")
     fields.update(kw)
     return BundleRecord(**fields)
@@ -178,10 +174,8 @@ def test_bundle_id_is_the_sha256_of_its_nonce():
     assert m.bid == sha256_hex(NONCE) and m.key_id == m.bid
     with pytest.raises(ValidationError, match="sha256 of the nonce"):
         _measurement_bundle(bid="00" * 32)
-    with pytest.raises(ValidationError, match="nonce.bytes"):
-        _measurement_bundle(nonce=_nonce_info(NONCE).model_copy(update={"bytes": 31}))
     # a legacy nonce-less bundle has no bid and keys by blob hash
-    legacy = _measurement_bundle(bid=None, nonce=None, role="provision", assurance="signed")
+    legacy = _measurement_bundle(bid=None, nonce=None, role="provision")
     assert legacy.key_id == f"sha256:{'b' * 64}"
     with pytest.raises(ValidationError, match="has no bid"):
         _measurement_bundle(nonce=None)
@@ -203,14 +197,19 @@ def test_role_invariants():
         GoldenProvenance(source="blessing")
     with pytest.raises(ValidationError, match="takes no inputs"):
         _measurement_bundle(role="provision", inputs=[InputRef(bid="x" * 64)])
-    with pytest.raises(ValidationError, match="needs a state"):
-        _measurement_bundle(role="challenge")
-    with pytest.raises(ValidationError, match="no challenge state"):
-        _measurement_bundle(state="issued")
-    # a challenged measurement names exactly one challenge (section G)
-    assert _measurement_bundle(inputs=[InputRef(bid="c" * 64)]).inputs[0].bid == "c" * 64
-    with pytest.raises(ValidationError, match="exactly one challenge"):
-        _measurement_bundle(inputs=[InputRef(bid="c" * 64), InputRef(bid="d" * 64)])
+    with pytest.raises(ValidationError, match="takes no inputs"):
+        _measurement_bundle(inputs=[InputRef(bid="c" * 64)])
+
+
+def test_assurance_and_freshness_are_read_off_the_record():
+    m = _measurement_bundle()
+    assert m.assurance == "signed+nonce" and m.freshness == "post-hoc"
+    assert m.model_copy(update={"signature": None}).assurance == "nonce"
+    legacy = _measurement_bundle(bid=None, nonce=None, role="provision")
+    assert legacy.assurance == "signed" and legacy.freshness == "none"
+    assert legacy.model_copy(update={"signature": None}).assurance == "none"
+    # properties, not members: the stored form carries neither
+    assert "assurance" not in m.to_dict() and "freshness" not in m.to_dict() and "signature" not in legacy.model_copy(update={"signature": None}).to_dict()
 
 
 def test_keys_follow_the_plan():
@@ -218,7 +217,7 @@ def test_keys_follow_the_plan():
     a = _appraisal_bundle(m)
     assert key_for(m) == f"bundle/{m.bid}" and key_for(a) == f"bundle/{a.bid}"
     assert key_for(JudgedByRecord(bid=m.bid, appraisal_bid=a.bid)) == f"judged_by/{m.bid}/{a.bid}"
-    legacy = _measurement_bundle(bid=None, nonce=None, role="provision", assurance="signed")
+    legacy = _measurement_bundle(bid=None, nonce=None, role="provision")
     assert key_for(legacy) == f"bundle/sha256:{'b' * 64}"
     mir = MirrorRecord(store="github:ku-sldg/pybb-ledger", repo="ku-sldg/pybb-ledger", commit="c", state_tx=42)
     assert key_for(mir) == "mirror/github-ku-sldg-pybb-ledger/000000000042"
@@ -243,7 +242,7 @@ def test_describe_package_derives_bid_from_the_nonce_slot_and_labels_assurance()
     assert desc.nonce == SlotRef(slot=2, asp="generate_nonce", asp_targid="nonce_targ")
     assert desc.bid == sha256_hex(NONCE) == derive_bid(pkg, SESSION)
     assert desc.nonce_b64 == _b64(NONCE)
-    assert desc.signature_ref == SlotRef(slot=0, asp="sig") and desc.signature == SignatureInfo(present=True, asp="sig")
+    assert desc.signature_ref == SlotRef(slot=0, asp="sig") and desc.signature == SignatureInfo(asp="sig")
     # positions are reading tools only: no record field carries one (plan L)
     for model in (NonceInfo, SignatureInfo, InputRef):
         assert not {f for f in model.model_fields if "slot" in f or f == "asp_targid"}, model
@@ -401,13 +400,12 @@ def test_provision_and_restore_records(tmp_path):
                           blob=BlobRef(blob_sha256="s" * 64, blob_bytes=100, encoding="json",
                                        locations=[Location(store="local", path="golden/_bundles/p/provision_bundle.json")]),
                           rawev_count=5, rawev_sha256="h" * 64,
-                          signature=SignatureInfo(present=True, asp="sig"), assurance="signed",
-                          freshness="none", provision=ProvisionInfo(golden_ts="2026-11-01T00:00:00Z", targets=4))
+                          signature=SignatureInfo(asp="sig"),
+                          provision=ProvisionInfo(golden_ts="2026-11-01T00:00:00Z", targets=4))
     led.commit_bundles([legacy])
     with pytest.raises(DuplicateNonceError):
         led.commit_bundles([legacy])
-    nonced = legacy.model_copy(update={"bid": sha256_hex(NONCE), "assurance": "signed+nonce",
-                                       "freshness": "post-hoc", "nonce": _nonce_info(NONCE)})
+    nonced = legacy.model_copy(update={"bid": sha256_hex(NONCE), "nonce": _nonce_info(NONCE)})
     led.commit_bundles([nonced])
     led.commit_restore(RestoreRecord(mode="exact", source_repo="o/r", source_commit="c",
                                      source_last_state_tx=3, tx_count=3))

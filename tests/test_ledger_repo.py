@@ -241,7 +241,7 @@ def test_legacy_provision_bundles_become_provision_bundles_and_push(tmp_path, co
     assert len(keys) == 1 and keys[0].startswith("bundle/sha256:")
     rec = ledger.get_record(keys[0])
     assert rec.role == "provision" and rec.assurance == "signed" and rec.freshness == "none"
-    assert rec.bid is None and rec.nonce is None and rec.signature.present
+    assert rec.bid is None and rec.nonce is None and rec.signature is not None
     assert rec.rawev_count >= 2 and rec.provision.targets == 4 and rec.blob.encoding == "json"
     assert [l.store for l in rec.blob.locations] == ["local", STORE] and rec.blob.locations[1].path.endswith(".json")
     assert record_provision_bundles(ledger, golden, {proto.protocol_id: proto}, config) == []  # idempotent

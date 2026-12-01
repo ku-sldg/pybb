@@ -45,14 +45,14 @@ MIRROR_TABLE = "attestation_records"
 MIRROR_DDL = f"""CREATE TABLE IF NOT EXISTS {MIRROR_TABLE} (
   key VARCHAR[160], kind VARCHAR[16], role VARCHAR[16], protocol_id VARCHAR[96],
   input_bid VARCHAR[64], passed BOOLEAN,
-  assurance VARCHAR[16], freshness VARCHAR[16], blob_sha256 VARCHAR[64],
+  assurance VARCHAR[16], blob_sha256 VARCHAR[64],
   created_at VARCHAR[32], content_sha256 VARCHAR[64], PRIMARY KEY key)"""
 MIRROR_INDEXES = (
     f"CREATE INDEX IF NOT EXISTS ON {MIRROR_TABLE}(input_bid)",
     f"CREATE INDEX IF NOT EXISTS ON {MIRROR_TABLE}(protocol_id, created_at)",
 )
 _COLS = ("key", "kind", "role", "protocol_id", "input_bid", "passed",
-         "assurance", "freshness", "blob_sha256", "created_at", "content_sha256")
+         "assurance", "blob_sha256", "created_at", "content_sha256")
 # two statements: immudb-py cannot bind a NULL parameter, so records without
 # a verdict omit the `passed` column (NULL by omission)
 MIRROR_UPSERT = (f"UPSERT INTO {MIRROR_TABLE}({', '.join(_COLS)}) VALUES "
@@ -89,8 +89,8 @@ def mirror_row(key: str, rec: Any) -> Dict[str, Any]:
     return {
         "key": key, "kind": rec.kind, "role": role,
         "protocol_id": d.get("protocol_id") or "", "input_bid": input_bid, "passed": passed,
-        "assurance": d.get("assurance") or "",
-        "freshness": d.get("freshness") or "", "blob_sha256": blob,
+        "assurance": rec.assurance if rec.kind == "bundle" else "",  # a property of the record (plan S.1)
+        "blob_sha256": blob,
         "created_at": d.get("created_at") or "", "content_sha256": rec.content_sha256(),
     }
 
@@ -204,7 +204,7 @@ class ImmudbLedger(Ledger):
                for k, r in zip(keys, records)]
         pre = [schema_pb2.Precondition(keyMustNotExist=schema_pb2.Precondition.KeyMustNotExistPrecondition(key=k.encode()))
                for k, r in zip(keys, records)
-               if r.kind == "bundle" and getattr(r, "role", None) != "challenge"]
+               if r.kind == "bundle"]
         req = schema_pb2.ExecAllRequest(Operations=ops, noWait=False, preconditions=pre)
         header = self.client._stub.ExecAll(req)
         return int(header.id)
