@@ -135,6 +135,15 @@ exec "$HOME/.opam/5.2/bin/dune" "$@"
 EOF
 }
 
+wrapper_cargo() { cat <<'EOF'
+#!/usr/bin/env bash
+# Workspace wrapper: cargo (the rustup-managed stable toolchain)
+# (CVM child processes see this via CvmConfig.path_prepend).
+export PATH="$HOME/.cargo/bin:$PATH"
+exec "$HOME/.cargo/bin/cargo" "$@"
+EOF
+}
+
 wrapper_cargo_verus() { cat <<'EOF'
 #!/usr/bin/env bash
 # Workspace wrapper: cargo-verus with the Verus distribution and cargo on PATH
@@ -425,6 +434,7 @@ probe_wrappers() {
   wrapper_rocq        | cmp -s - "$WORKSPACE/bin/rocq" \
   && wrapper_dune        | cmp -s - "$WORKSPACE/bin/dune" \
   && wrapper_cargo_verus | cmp -s - "$WORKSPACE/bin/cargo-verus" \
+  && wrapper_cargo       | cmp -s - "$WORKSPACE/bin/cargo" \
   && wrapper_verus       | cmp -s - "$WORKSPACE/bin/verus" \
   && [ -x "$WORKSPACE/bin/sireum" ]
 }
@@ -434,6 +444,7 @@ do_wrappers() {
   wrapper_rocq        > "$WORKSPACE/bin/rocq"
   wrapper_dune        > "$WORKSPACE/bin/dune"
   wrapper_cargo_verus > "$WORKSPACE/bin/cargo-verus"
+  wrapper_cargo       > "$WORKSPACE/bin/cargo"
   wrapper_verus       > "$WORKSPACE/bin/verus"
   # sireum's wrapper is NOT hash-attested; respect a deliberate existing
   # one (e.g. a maintainer pointing at a development Sireum tree)

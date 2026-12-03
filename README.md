@@ -8,6 +8,8 @@ Rocq, Verus, Sireum/HAMR) and brings both interactive demo arcs
 (`examples/demo_rocq.sh`, `examples/demo_isolette.sh`) to a passing
 readiness gate.
 
+**Experiment, Rocq theorems ↔ Rust tests:** [docs/experiment_rocq_tests_roundtrip.md](docs/experiment_rocq_tests_roundtrip.md) — tests derived from the blessed goals, then the goals re-derived and proved from the scrubbed tests; `targets/temp-control-rocq-rust`.
+
 ## Vocabulary
 * **partition:** collection of keys a knowledge source looks at
 * **segment:** broader regions of blackboard. currently: **provision** (requests written by external events, e.g. to provision golden evidence; evaluated before certify each cycle, no knowledge-source chains — a failing request escalates immediately, a passing one remains as the record of provisioned state), **certify** (all other entries, entries with current work in progress, entries in good standing), **escalate** (entries that require user intervention)

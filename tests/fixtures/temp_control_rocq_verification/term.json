@@ -84,9 +84,7 @@
                             "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq/Assumptions.v",
                             "env_var": "",
                             "metadata": "audit-file::Assumptions.v",
-                            "asp_targid": "temp_control_rocq_audit_file_targ",
-                            "golden_b64": "BZEwMJKGRsxIAyBU4XvjlfPpvNh7ZJymPGJ6xRzgvB4=",
-                            "golden_ts": "2026-08-14 10:40:58"
+                            "asp_targid": "temp_control_rocq_audit_file_targ"
                           }
                         }
                       }

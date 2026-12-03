@@ -28,6 +28,22 @@
         },
         "ATTRS": []
       },
+      "run_command_cargo": {
+        "FWD": {
+          "FWD": "EXTEND",
+          "_BODY": 1,
+          "EvInSig": "NONE"
+        },
+        "ATTRS": []
+      },
+      "run_command_cargo_appr": {
+        "FWD": {
+          "FWD": "EXTEND",
+          "_BODY": 1,
+          "EvInSig": "NONE"
+        },
+        "ATTRS": []
+      },
       "hashfile": {
         "FWD": {
           "FWD": "EXTEND",
@@ -62,6 +78,7 @@
     "ASP_Comps": {
       "run_command_dune": "run_command_rocq_appr",
       "run_command_rocq": "run_command_rocq_appr",
+      "run_command_cargo": "run_command_cargo_appr",
       "hashfile": "goldenbytes_appr",
       "sig": "sig_appr"
     }

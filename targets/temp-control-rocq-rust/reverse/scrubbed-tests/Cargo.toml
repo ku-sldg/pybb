@@ -1,0 +1,10 @@
+[package]
+name = "fan_step"
+version = "0.1.0"
+edition = "2021"
+description = "fan controller step with tests"
+
+[dependencies]
+
+[dev-dependencies]
+proptest = "1"

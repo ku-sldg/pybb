@@ -1,6 +1,6 @@
 # `demo_rocq.sh` — detailed walkthrough
 
-The eight-scene attestation demo on the Rocq example, scene by scene, with
+The nine-scene attestation demo on the Rocq example, scene by scene, with
 the exact artifact modifications each step makes ([appendix of diffs](#appendix-artifact-diffs)).
 The one-page version is [demo_rocq_script_summary.md](demo_rocq_script_summary.md);
 driver arc reference is [demo_rocq.md](demo_rocq.md).
@@ -156,6 +156,42 @@ The repair is the third species — regeneration: the file is a rendering of
 AM configuration, re-rendered byte-identically from `audit_goals`:
 
     repair:audit-regenerate: regenerated Assumptions.v from config (7 Print Assumptions, audit order)
+
+## Scene 9 — the tests class: the blessed statements, rendered as tests
+
+A fourth artifact class ([rocq_tests_plan.md](rocq_tests_plan.md), stage 1).
+The **blessed** `Props.v` is rendered deterministically into
+`targets/temp-control-rocq-tests/src/spec.rs` — the inductives, the record,
+`SetPoint_valid`, each goal as a boolean function and one exhaustive grid
+test per goal, plus `Spec` — and that rendering is hashed against its
+golden, measure-then-use, before `cargo test --offline --lib` runs it. The
+harness's `build.rs` transliterates the **live** `Impl.v` at build time, so
+the tests judge the implementation that exists now against the statements
+the administrator signed. The appraiser requires every named test `ok`,
+one result line per name (fails closed on a count mismatch). Provisioning
+for this class is **hashes-only**: the signed bundle never embeds a test
+outcome, so a spec-first blessing whose implementation does not yet pass
+cannot poison the baseline. `--render-strategy deterministic` is the
+default; `llm` and `pause` refuse until stage 3.
+
+- Beat 1 — a goal's test deleted from the rendering
+  ([diff&nbsp;D14](#d14)): every remaining test passes; the byte anchor
+  refutes anyway. The rung re-renders from the **blessed bytes** (the model
+  class's signed readfile golden, not the live spec) and requests the
+  in-session restart; the re-attested rendering is byte-identical to the
+  canon — regenerated, not restored:
+
+      repair:tests-regenerate: regenerated src/spec.rs from the blessed statements (4 goal tests + Spec)
+      temp_control_rocq:tests: all attested components intact (temp_control_rocq_tests passed) — repaired and re-attested clean in-session (episode 2)
+
+- Beat 2 — the behavior inversion of scene 2 ([diff&nbsp;D13](#d13)), only
+  **measured** (no repair arc): the proof class can report that the build
+  broke; the tests class names the goal in milliseconds. The rendering is
+  canonical, so the rung declines and spends no restart, and the entry
+  escalates:
+
+      repair:tests-regenerate: src/spec.rs already matches the blessed rendering — behavioral failure, nothing to regenerate
+      temp_control_rocq_cargo_tests_targ [Rust tests refuted: test_fanOn_when_hot_prop FAILED; test_Spec FAILED]
 
 
 
@@ -406,4 +442,25 @@ Pretty-printed; the change is a single character inside one RawEv slot:
  Print Assumptions fanOn_only_if_hot_or_held.
  Print Assumptions spec_holds.
  Print Assumptions acceptance.
+```
+
+<a id="d14"></a>
+### D14 — scene 9 beat 1: the deleted goal test
+
+```diff
+--- a/src/spec.rs
++++ b/src/spec.rs
+ 
+ }
+ #[cfg(test)]
+ #[test]
+-fn test_fanHold_in_band_prop() {
+-    let mut refuted: Vec<String> = Vec::new();
+-    for temp in i64_grid() { for sp in SetPoint_grid() { for latest in FanCmd_ALL.to_vec() { if !fanHold_in_band_prop(computeFanCmd, temp, sp, latest) && refuted.len() < 3 { refuted.push(format!("temp={temp:?}, sp={sp:?}, latest={latest:?}")); } }}}
+-    assert!(refuted.is_empty(), "fanHold_in_band_prop refuted of computeFanCmd at {}", refuted.join(" | "));
+-}
+-#[cfg(test)]
+-#[test]
+ fn test_fanOn_only_if_hot_or_held_prop() {
+     let mut refuted: Vec<String> = Vec::new();
 ```

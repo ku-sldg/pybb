@@ -3,6 +3,8 @@
     "run_command_dune",
     "run_command_rocq",
     "run_command_rocq_appr",
+    "run_command_cargo",
+    "run_command_cargo_appr",
     "hashfile",
     "goldenbytes_appr",
     "sig",

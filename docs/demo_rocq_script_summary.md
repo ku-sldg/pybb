@@ -3,11 +3,13 @@
 An interactive walkthrough of the attestation workflow on the Rocq example
 (`temp-control-rocq`), driven end-to-end through `temp_control_rocq.py`.
 
-**At a glance**: eight scenes; seven repair species (whole-file restore,
+**At a glance**: nine scenes; seven repair species (whole-file restore,
 declaration splice, proof synthesis, implementation re-derivation,
-human-out-of-band, regeneration-from-config, principled refusal); three
-refusal properties at one gate (signature, anchor, derivability). Keyless by
-default — the LLM is an opt-in branch where relevant.
+human-out-of-band, regeneration — from config or from the blessing —,
+principled refusal); three refusal properties at one gate (signature,
+anchor, derivability); four artifact classes (model, contracts,
+verification, tests). Keyless by default — the LLM is an opt-in branch
+where relevant.
 
 **Detailed version**: [demo_rocq_walkthrough.md](demo_rocq_walkthrough.md) —
 scene-by-scene narrative with linked diffs of every artifact modified.
@@ -16,8 +18,8 @@ scene-by-scene narrative with linked diffs of every artifact modified.
 `--scenes`, `--drift`, `--repair-strategy`, `--fast --auto` for unattended,
 `--restore-tools` recovery). Fresh machine: `scripts/install.sh` builds the
 stack and provisions the baselines — see [INSTALL.md](INSTALL.md). Pinned
-checkouts: tag `rocq-demo-v2` (this eight-scene demo), `rocq-demo-v1` (the
-earlier five-scene version).
+checkouts: tag `rocq-demo-v2` (the eight-scene demo, before the tests
+class), `rocq-demo-v1` (the earlier five-scene version).
 
 ## Setup
 
@@ -122,12 +124,36 @@ earlier five-scene version).
   file is a **rendering of AM configuration**, so the rung re-renders its
   Print block from config and the restarted episode re-attests.
 
+## Scene 9 — the tests class: the blessed statements, rendered as tests
+
+- A fourth artifact class ([rocq_tests_plan.md](rocq_tests_plan.md)): the
+  **blessed** `Props.v` is rendered deterministically into a Rust test
+  module (one exhaustive grid test per goal, plus `Spec`), **byte-anchored**
+  to its golden and measured before `cargo test` runs it; the harness's
+  `build.rs` transliterates the **live** `Impl.v`, so the tests judge the
+  implementation that exists now against the statements the administrator
+  signed. The appraiser requires every named test `ok`, count matched.
+  Keyless by default; `--render-strategy llm|pause` are placeholders until
+  stage 3 of the plan.
+- Beat 1 — a goal's test deleted from the rendering: every remaining test
+  passes, the anchor refutes anyway; the rung **re-renders from the blessed
+  bytes** (the model class's signed golden, not the live spec) and requests
+  the restart; the re-attested rendering is byte-identical to the canon.
+- Beat 2 — the behavior inversion of scene 2, only **measured**: the proof
+  class can say the build broke; the tests class names the goal —
+  `test_fanOn_when_hot_prop FAILED; test_Spec FAILED` — in milliseconds.
+  The rendering is canonical, so the rung declines and spends no restart;
+  the entry escalates.
+- Provisioning is **hashes-only** for this class (no cargo run in the signed
+  bundle), re-signed with every blessing, so a spec-first blessing whose
+  implementation does not yet pass cannot poison the baseline.
+
 ## Throughout
 
 - **Opt-in VSCode diffs** at every artifact-modification beat: the corrupted
   and machine-repaired proof (scene 5), the tampered wrapper (scene 7), the
-  deleted and substituted audit queries (scene 8), the behavior inversion
-  (scene 2), the machine-adapted proof after a spec-first bless (scene 3),
+  deleted and substituted audit queries (scene 8), the deleted goal test
+  (scene 9), the behavior inversion (scene 2), the machine-adapted proof after a spec-first bless (scene 3),
   and scene 6's trust-state attacks — the flipped evidence byte and the
   hand-edited golden (both pretty-printed JSON), and the
   blessed-vs-laundered spec — `[v]iew diff / Enter to continue`, terminal

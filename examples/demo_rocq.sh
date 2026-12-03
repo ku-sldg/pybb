@@ -65,6 +65,14 @@
 #            anchor refutes. Repair is the THIRD species: REGENERATION —
 #            the file is a rendering of AM config, re-rendered and
 #            re-attested.
+#   scene 9  the tests class (docs/rocq_tests_plan.md): the blessed
+#            statements RENDERED as Rust tests, byte-anchored and run over
+#            the live implementation. Beat 1: a test deleted from the
+#            rendering -> the anchor refutes before cargo runs, the rung
+#            re-renders from the BLESSED bytes and re-attests. Beat 2: the
+#            implementation's hot response inverted and MEASURED -> the
+#            tests refute the goal BY NAME in milliseconds while the proof
+#            class can only say the build broke.
 #
 # Repair strategies beyond the portfolio (LLM synthesis, the --pause
 # out-of-band rung) exist in the driver and become demo variants later:
@@ -102,7 +110,7 @@ EVIDENCE="$REPO/evidence"
 NO_VSCODE=0
 RESTORE_TOOLS=0
 STRATEGY=""
-SCENES="1 2 3 4 5 6 7 8"
+SCENES="1 2 3 4 5 6 7 8 9"
 FAST=0
 AUTO=""
 DRIFT=""
@@ -925,6 +933,58 @@ rw.tamper_audit_subst(t.CONFIG)" )
     "the regeneration rung must re-render the audit from config"
   expect "repaired and re-attested clean in-session" \
     "the regenerated audit must re-attest in one session"
+  pause
+fi
+
+if in_scenes 9; then
+  banner "SCENE 9 — the tests class: the blessed statements, rendered as tests" \
+    "A fourth artifact class. The blessed Props.v is RENDERED into a Rust" \
+    "test module (deterministic, keyless; --render-strategy picks llm or" \
+    "pause later), byte-anchored to its golden and measured BEFORE cargo" \
+    "runs it; the harness's build.rs transliterates the LIVE Impl.v, so" \
+    "the tests judge the implementation that exists now against the" \
+    "statements the administrator signed. One grid test per goal; the" \
+    "appraiser requires every named test to pass, count matched."
+  SPEC_RS="$REPO/targets/temp-control-rocq-tests/src/spec.rs"
+  SPEC_RS_PRISTINE="$LOG_DIR/spec.rs.scene9"
+  cp "$SPEC_RS" "$SPEC_RS_PRISTINE"
+
+  echo "${BOLD}beat 1 — rendering tamper: one goal's test deleted${RESET}"
+  echo "Every remaining test still passes. The anchor does not care."
+  ( cd "$REPO" && "$PY" -c "
+import sys; sys.path.insert(0, 'examples')
+import temp_control_rocq as t, rocq_workflow as rw
+rw.tamper_tests(t.CONFIG)" )
+  offer_diff "$SPEC_RS_PRISTINE" "$SPEC_RS" \
+    "the deleted goal test (blessed rendering vs tampered)"
+  cp "$SPEC_RS_PRISTINE" "$SPEC_RS"
+  run_driver --tamper-tests
+  expect "regenerated src/spec.rs from the blessed statements" \
+    "the regeneration rung must re-render the tests from the blessing"
+  expect "repaired and re-attested clean in-session" \
+    "the regenerated rendering must re-attest in one session"
+  if cmp -s "$SPEC_RS_PRISTINE" "$SPEC_RS"; then
+    echo "${BOLD}rendering back to the blessed canon — regenerated, not restored.${RESET}"
+  else
+    echo "DEMO ABORT: the regenerated rendering differs from the blessed one" >&2
+    exit 1
+  fi
+  pause
+
+  echo
+  echo "${BOLD}beat 2 — behavior tamper, measured: the hot response inverted${RESET}"
+  echo "Scene 2 REPAIRED this through the proof ladder. Here it is only"
+  echo "measured: the proof class reports that the build broke; the tests"
+  echo "class names the goal — and the rendering is canonical, so the"
+  echo "regeneration rung declines and spends no restart."
+  run_driver --tamper-behavior
+  expect "Rust tests refuted: test_fanOn_when_hot_prop FAILED" \
+    "the tests class must refute the inverted goal by name"
+  expect "behavioral failure, nothing to regenerate" \
+    "a canonical rendering must decline regeneration"
+  expect_absent "restarting episode for 'temp_control_rocq:tests'" \
+    "a declined regeneration must spend no restart"
+  expect "user intervention required" "a behavioral refutation escalates"
   pause
 fi
 

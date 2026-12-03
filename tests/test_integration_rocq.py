@@ -52,6 +52,9 @@ DUNE_WRAPPER = Path.home() / "Claude_workspace/bin/dune"
 PREFIX = "temp_control_rocq"
 PROTOCOL_IDS = (f"{PREFIX}_model", f"{PREFIX}_contracts")
 VERIFICATION_ID = f"{PREFIX}_verification"
+TESTS_ID = f"{PREFIX}_tests"
+SPEC_RS = REPO / "targets" / "temp-control-rocq-tests" / "src" / "spec.rs"
+CARGO_WRAPPER = Path.home() / "Claude_workspace/bin/cargo"
 BLESSED = [str(PROPS), str(ACCEPTANCE)]
 
 pytestmark = [
@@ -917,3 +920,123 @@ def test_smuggled_axiom_refuted_by_audit_naming_the_axiom():
         assert "fanHold_in_band depends on axioms: convenient" in audit.reason
     finally:
         PROOFS.write_bytes(original)
+
+
+# ── the tests class (docs/rocq_tests_plan.md, stage 1) ───────────────────────
+
+needs_cargo = pytest.mark.skipif(
+    not CARGO_WRAPPER.is_file(),
+    reason="install the workspace cargo wrapper (scripts/install.sh) for the tests class")
+
+
+@needs_rocq
+@needs_cargo
+def test_tests_class_attests_clean_alongside_the_proof_classes():
+    """The fourth entry: the rendering and harness anchors, cargo hashed
+    and woven, `cargo test` over the live implementation — green on the
+    clean tree, its signed (hashes-only) baseline verified at readiness."""
+    rocq, rw = _rocq_example(), _rocq_workflow()
+    cfg = rocq.CONFIG
+    ctl = rw.attest_episode(cfg, rw.load_protocols(cfg), repair=False)
+    bb = ctl.blackboard
+    assert bb.entries[f"{PREFIX}:tests"].good_standing
+    ready = bb.entries[f"{PREFIX}:ready"].result
+    assert TESTS_ID in ready.baseline_verified
+
+
+@needs_rocq
+@needs_cargo
+def test_rendering_tamper_refuted_by_anchor_regenerated_from_blessing():
+    """Delete one goal's test from the rendered spec module: the remaining
+    tests pass, but the rendering's byte anchor refutes before cargo runs;
+    the regeneration rung re-renders from the BLESSED bytes, requests the
+    in-session restart, and fresh measurement re-establishes standing."""
+    rocq, rw = _rocq_example(), _rocq_workflow()
+    cfg = rocq.CONFIG
+    pristine = SPEC_RS.read_bytes()
+    try:
+        rw.tamper_tests(cfg)
+        assert SPEC_RS.read_bytes() != pristine
+        ctl = rw.attest_episode(cfg, rw.load_protocols(cfg), repair=False)
+        bb = ctl.blackboard
+        key = f"{PREFIX}:tests"
+        assert bb.entries[key].good_standing
+        assert bb.restarts.get(key) == 1, "standing from fresh measurement"
+        assert SPEC_RS.read_bytes() == pristine, "regenerated to the canonical rendering"
+        assert "repaired and re-attested clean in-session" in trust_summary(
+            bb, semantic=[cfg.verification_id, cfg.tests_id])
+    finally:
+        SPEC_RS.write_bytes(pristine)
+
+
+@needs_rocq
+@needs_cargo
+def test_behavior_tamper_refuted_by_the_tests_naming_the_goal():
+    """Invert the implementation's hot response and MEASURE (no repair
+    arc): the tests class refutes fanOn_when_hot by test name — the
+    rendering is canonical, so the regeneration rung declines and spends
+    no restart — while the verification class can only report that the
+    proofs no longer build."""
+    rocq, rw = _rocq_example(), _rocq_workflow()
+    cfg = rocq.CONFIG
+    impl = ROCQ_ROOT / "TempControl" / "Impl.v"
+    pristine = impl.read_bytes()
+    try:
+        rw.tamper_impl(cfg)
+        ctl = rw.attest_episode(cfg, rw.load_protocols(cfg), repair=False)
+        bb = ctl.blackboard
+        key = f"{PREFIX}:tests"
+        assert key in bb.escalate
+        assert bb.restarts.get(key, 0) == 0, "a canonical rendering spends no restart"
+        reasons = " ".join(c.reason or "" for c in bb.escalate[key].result.failing())
+        assert "test_fanOn_when_hot_prop FAILED" in reasons
+        assert "test_Spec FAILED" in reasons
+        assert "test_fanOff_when_cold_prop" not in reasons
+        assert f"{PREFIX}:verification" in bb.escalate
+        assert SPEC_RS.read_bytes() == render_bytes(cfg), "the rendering was never touched"
+    finally:
+        impl.write_bytes(pristine)
+
+
+def render_bytes(cfg) -> bytes:
+    from pybb.attestation.rocq_tests import render_spec_tests
+    return render_spec_tests(PROPS.read_text(), cfg.impl_name, cfg.spec_name).encode()
+
+
+@needs_rocq
+@needs_cargo
+def test_blessing_rerenders_tests_and_resigns_hashes_only():
+    """A sanctioned restatement is blessed spec-first: the rendering is
+    re-rendered from the statements being blessed (the new `commands`
+    relation appears in it), the tests class is re-signed with HASHES
+    ONLY (the implementation does not yet pass the restated goal, and a
+    signed bundle must never embed a test outcome), so readiness still
+    verifies every baseline — and the restated goal surfaces as episode
+    measurement in the tests class as well as in verification."""
+    rocq, rw = _rocq_example(), _rocq_workflow()
+    cfg = rocq.CONFIG
+    props_pristine = PROPS.read_bytes()
+    spec_pristine = SPEC_RS.read_bytes()
+    _apply_breaking_restatement()
+    try:
+        # bless_model on build_protocol_dirs is what re-renders the tests
+        # from the statements being blessed (the driver threads the flag)
+        rw.provision_flow(cfg, rw.build_protocol_dirs(cfg, bless_model=True), bless_model=True)
+        assert b"pub fn commands(" in SPEC_RS.read_bytes()
+        bundle = GOLDEN_ROOT / "_bundles" / TESTS_ID / "provision_bundle.json"
+        # the bundle carries the session's ASP types (which name cargo); the
+        # signed TERM must not run it
+        assert '"ASP_ID": "run_command_cargo"' not in bundle.read_text(), "hashes only, never the run"
+        ctl = rw.attest_episode(cfg, rw.load_protocols(cfg), repair=False)
+        bb = ctl.blackboard
+        ready = bb.entries[f"{PREFIX}:ready"].result
+        assert ready and TESTS_ID in ready.baseline_verified
+        assert bb.entries[f"{PREFIX}:model"].good_standing
+        # the restated goal still HOLDS of the implementation (commands is
+        # just a wrapper), so the tests pass while the stale seed proof fails
+        assert bb.entries[f"{PREFIX}:tests"].good_standing
+        assert f"{PREFIX}:verification" in bb.escalate
+    finally:
+        PROPS.write_bytes(props_pristine)
+        rw.provision_flow(cfg, rw.build_protocol_dirs(cfg, bless_model=True), bless_model=True)
+        assert SPEC_RS.read_bytes() == spec_pristine

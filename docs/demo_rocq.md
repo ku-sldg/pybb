@@ -42,10 +42,13 @@ structural measurement green; only the audit refutes it:
 | `temp_control_rocq_model` | model | blessed `Props.v` + `Acceptance.v`: readfile content + hashfile per file, one SIG (the provisioning bundle IS the blessing) |
 | `temp_control_rocq_contracts` | contracts | 10 decl-named slices of the blessed files (`derive_targets_from_rocq`) — attribution names the property |
 | `temp_control_rocq_verification` | verification | `dune build` (build mode: elaboration) + the assumptions audit (provability), tools measured-then-used |
+| `temp_control_rocq_tests` | tests | the blessed `Props.v` **rendered** as Rust grid tests (`targets/temp-control-rocq-tests/src/spec.rs`) + the fixed harness, hashfile-anchored; cargo measured-then-used; `cargo test --offline --lib` over the live `Impl.v` (transliterated by `build.rs`), appraised by test name. Provisioned **hashes-only** (no run in the signed bundle). See [rocq_tests_plan.md](rocq_tests_plan.md) |
 
 Entries: `:model` (fail → contracts refinement → restore),
 `:contracts` always-run (fail → restore), `:verification` always-run
-(fail → escalate). Verification is not gated behind `--validate` —
+(fail → escalate), `:tests` always-run (fail → re-render from the blessed
+bytes + one restart when the rendering drifted; a canonical rendering
+declines → escalate with the failing tests named). Verification is not gated behind `--validate` —
 warm dune builds are sub-second, and the audit is the point.
 
 ## Demo arcs
@@ -54,6 +57,12 @@ warm dune builds are sub-second, and the audit is the point.
     python examples/temp_control_rocq.py                    # clean episode
     python examples/temp_control_rocq.py --tamper           # blessed-slice tamper -> attribution names the prop
     python examples/temp_control_rocq.py --tamper --repair  # golden restore + in-session re-attestation
+    python examples/temp_control_rocq.py --tamper-tests     # a goal's test deleted from the rendering: anchor refutes,
+                                                            # re-rendered from the blessing, re-attested in-session
+    python examples/temp_control_rocq.py --tamper-behavior  # impl's hot response inverted, measured only: the tests
+                                                            # class names the goal; verification says the build broke
+    python examples/temp_control_rocq.py --render-strategy deterministic|llm|pause
+                                                            # how Props.v becomes tests (llm/pause: stage 3 placeholders)
     python examples/temp_control_rocq.py --tamper --repair --repair-granularity slice
                                                             # splice ONLY the violated declaration (by name,
                                                             # insertion-robust); benign drift elsewhere survives and
@@ -110,7 +119,7 @@ warm dune builds are sub-second, and the audit is the point.
 The end-to-end demo workflow as one interactive script — the
 demo_workflow outline, Rocq-only:
 
-    ./examples/demo_rocq.sh                  # all four scenes, interactive
+    ./examples/demo_rocq.sh                  # all nine scenes, interactive
     ./examples/demo_rocq.sh --no-vscode      # terminal diffs only
     ./examples/demo_rocq.sh --scenes "2 3"   # a subset
     ./examples/demo_rocq.sh --fast --auto revert   # unattended (testing)
@@ -157,11 +166,16 @@ script ends on the archived signed evidence + the goals checklist
 (re-measurement, never re-blessing). The script is self-cleaning: the
 original spec and blessing are restored on exit. LLM and pause repair
 strategies are `--repair-strategy` placeholders until their demo
-variants land.
+variants land. Scene 9 is the tests class: a goal's test deleted from
+the rendering is refuted by the byte anchor and re-rendered from the
+blessed bytes (`--tamper-tests`); the scene-2 behavior inversion, only
+measured, is refuted by the tests with the goal named while the proof
+class can only report a broken build (`--tamper-behavior`).
 
 Tests: `tests/test_integration_rocq.py` + `tests/test_rocq_synthesis.py`
-(units ungated; toolchain/CVM arcs gated `RUN_ROCQ=1`; live-LLM arcs
-`RUN_LLM=1`).
++ `tests/test_rocq_tests.py` (units ungated; toolchain/CVM arcs gated
+`RUN_ROCQ=1`, the tests-class arcs also on the workspace cargo wrapper;
+live-LLM arcs `RUN_LLM=1`).
 
 ## Rocq facts the design leans on (verified on Rocq 9.0.1)
 

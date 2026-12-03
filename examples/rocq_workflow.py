@@ -32,6 +32,16 @@ class:
                       The rocq/dune toolchain is hashed in the same term,
                       before the invocations (measure-then-use).
 
+    <p>_tests         the behavioral class (docs/rocq_tests_plan.md):
+                      the spec test module is a RENDERING of the blessed
+                      Props.v (byte-anchored, measured then used), the
+                      harness's build.rs transliterates the LIVE Impl.v,
+                      and `cargo test` judges one grid test per blessed
+                      goal; the appraiser (run_command_cargo_appr, tests
+                      mode) requires every named test to pass, count
+                      matched. Fail -> regenerate the rendering from the
+                      blessed bytes (declines when canonical) -> escalate.
+
 Three entries mirror the pipeline: <p>:model (fail -> <p>_contracts
 refines the attribution -> [--repair] restore), <p>:contracts always-run
 (fail -> [--repair] restore), and <p>:verification ALWAYS-RUN (fail ->
@@ -47,12 +57,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from pybb import BlackboardController
 from pybb.attestation import (
+    carry_goldens,
     CvmSubprocessClient,
     OutOfBandRepairKS,
     ProtocolDir,
@@ -82,6 +94,13 @@ from pybb.attestation.copland import with_asp_targids
 from pybb.attestation.proof_status import render_checklist, stale_files
 from pybb.attestation.props import write_model_protocol_dir
 from pybb.attestation.rocq_status import rocq_goal_checklist
+from pybb.attestation.rocq_tests import (
+    RENDER_STRATEGIES,
+    RenderRefusal,
+    TestsRegenerateKS,
+    render_spec_tests,
+    test_names,
+)
 from pybb.attestation.rocq_synthesis import make_isolation_status
 from pybb.attestation.targetmap import (
     build_term,
@@ -163,16 +182,27 @@ TIER_SESSION = {
                 # material
                 "FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "NONE"},
                 "ATTRS": []},
+            # the tests class (docs/rocq_tests_plan.md): `cargo test` over
+            # the rendered harness, appraised in tests mode (a `tests`
+            # coverage list, the analogue of the audit's `goals`)
+            "run_command_cargo": {
+                "FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "NONE"},
+                "ATTRS": []},
+            "run_command_cargo_appr": {
+                "FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "NONE"},
+                "ATTRS": []},
         },
         # one companion appraises both command ASPs: build mode (no
         # `goals` in the target's args) for dune, assumptions mode
         # (`goals` present) for the audit
         "ASP_Comps": {"run_command_dune": "run_command_rocq_appr",
-                      "run_command_rocq": "run_command_rocq_appr"},
+                      "run_command_rocq": "run_command_rocq_appr",
+                      "run_command_cargo": "run_command_cargo_appr"},
     },
 }
 TIER_MANIFEST = {"ASPS": ["run_command_dune", "run_command_rocq",
-                          "run_command_rocq_appr"],
+                          "run_command_rocq_appr", "run_command_cargo",
+                          "run_command_cargo_appr"],
                  "ASP_FS_MAP": {}, "POLICY": []}
 
 
@@ -185,6 +215,23 @@ def rocq_artifacts() -> list:
         WORKSPACE_BIN / "dune",
         OPAM_BIN / "rocq",
         OPAM_BIN / "dune",
+    )]
+
+
+RUSTUP_TOOLCHAIN_BIN = (Path.home() / ".rustup" / "toolchains"
+                        / "stable-aarch64-apple-darwin" / "bin")
+
+
+def cargo_artifacts() -> list:
+    """The cargo invocation chain of the tests class: the workspace
+    wrapper (the name the CVM's forked run_command_cargo resolves) -> the
+    rustup proxy it execs -> the pinned stable toolchain's cargo and rustc
+    (what actually compiles and runs the harness)."""
+    return [str(p) for p in (
+        WORKSPACE_BIN / "cargo",
+        Path.home() / ".cargo" / "bin" / "cargo",
+        RUSTUP_TOOLCHAIN_BIN / "cargo",
+        RUSTUP_TOOLCHAIN_BIN / "rustc",
     )]
 
 
@@ -231,8 +278,29 @@ class RocqExampleConfig:
                                   # admitting these too is the documented
                                   # follow-up
 
+    # ── the tests class (docs/rocq_tests_plan.md; None = unavailable) ─────
+    tests_crate: Path = None      # the attested Rust test HARNESS crate:
+                                  # fixed files hashed as anchors, the
+                                  # spec module RENDERED from the blessed
+                                  # Props.v, the impl transliterated from
+                                  # the live Impl.v by its build.rs
+    spec_rs_rel: str = "src/spec.rs"   # the rendering, inside the crate
+    harness_rels: tuple = ("Cargo.toml", "build.rs", "src/lib.rs")
+    spec_name: str = "Spec"       # the blessed conjunction the tests cover
+    render_strategy: str = "deterministic"  # specs -> tests generation:
+                                  # deterministic | llm | pause (only the
+                                  # deterministic renderer has landed)
+
     def __post_init__(self) -> None:
         self.package_root = Path(self.package_root)
+        if self.tests_crate is not None:
+            self.tests_crate = Path(self.tests_crate)
+            register_tool("cargo", cargo_artifacts, used_by=[
+                asp for asp in ("run_command_cargo",)
+                if "cargo" not in ASP_USES.get(asp, [])])
+        if self.render_strategy not in RENDER_STRATEGIES:
+            raise ValueError(f"unknown render_strategy {self.render_strategy!r} "
+                             f"(expected one of {RENDER_STRATEGIES})")
         # idempotent registration: ASP_USES is module state, so guard the
         # used_by append against repeated config construction
         register_tool("rocq", rocq_artifacts, used_by=[
@@ -250,12 +318,16 @@ class RocqExampleConfig:
     def verification_id(self) -> str: return f"{self.prefix}_verification"
 
     @property
+    def tests_id(self) -> str: return f"{self.prefix}_tests"
+
+    @property
     def protocol_ids(self) -> tuple:
         return (self.model_id, self.contracts_id)
 
     @property
     def all_ids(self) -> tuple:
-        return (*self.protocol_ids, self.verification_id)
+        return (*self.protocol_ids, self.verification_id,
+                *((self.tests_id,) if self.tests_crate else ()))
 
     @property
     def model_files(self) -> list:
@@ -321,10 +393,64 @@ class RocqExampleConfig:
                 "goals": list(self.audit_goals)}},
         }
 
+    # ── tests class config ────────────────────────────────────────────────
+    @property
+    def spec_rs_file(self) -> Path:
+        return self.tests_crate / self.spec_rs_rel
+
+    @property
+    def tests_run_targ(self) -> str:
+        return f"{self.prefix}_cargo_tests_targ"
+
+    @property
+    def spec_rs_targ(self) -> str:
+        return f"{self.prefix}_spec_rs_targ"
+
+    def harness_targ(self, rel: str) -> str:
+        slug = re.sub(r"[^a-z0-9]+", "_", rel.lower()).strip("_")
+        return f"{self.prefix}_harness_{slug}_targ"
+
+    def tests_targets(self, props_text: str) -> dict:
+        """{asp_id: {targ: args}} in EXECUTION ORDER: the rendering's byte
+        anchor and the fixed harness files first (measure-then-use: a
+        drifted rendering is never run), then `cargo test` with the
+        appraiser's `tests` coverage contract — derived from the same
+        blessed statements the rendering was made from, so a rendering
+        that dropped or added a test fails the count closed."""
+        hashes = {self.spec_rs_targ: {
+            "filepath": str(self.spec_rs_file), "env_var": "",
+            "metadata": f"tests-file::{self.spec_rs_rel}"}}
+        for rel in self.harness_rels:
+            hashes[self.harness_targ(rel)] = {
+                "filepath": str(self.tests_crate / rel), "env_var": "",
+                "metadata": f"harness::{rel}"}
+        return {
+            "hashfile": hashes,
+            "run_command_cargo": {self.tests_run_targ: {
+                "exe_args": ["test", "--offline", "--lib"],
+                "cwd": str(self.tests_crate),
+                "tests": test_names(props_text, self.spec_name)}},
+        }
+
     @property
     def tier_meta(self) -> dict:
         # display name carries no prefix — the protocol id disambiguates
         return {
+            self.tests_id: {
+                "name": "Rust Tests over the Blessed Spec (tests class)",
+                "description":
+                    f"Hashes the rendered spec module ({self.spec_rs_rel}, a "
+                    "deterministic rendering of the blessed Props.v, "
+                    "byte-anchored to its golden) and the fixed harness "
+                    "files, then runs `cargo test --offline --lib`: the "
+                    "harness's build.rs transliterates the LIVE Impl.v, and "
+                    "one exhaustive grid test per blessed goal (plus the "
+                    f"{self.spec_name} conjunction) judges it against the "
+                    "BLESSED statements. The appraiser requires every named "
+                    "test to pass and the count to match; a refusal names "
+                    "the goal. The cargo toolchain is hashed in the same "
+                    "term, before the run (measure-then-use).",
+            },
             self.verification_id: {
                 "name": "Rocq Proof Verification (verification class)",
                 "description":
@@ -367,35 +493,68 @@ def build_tier_protocol_dir(cfg: RocqExampleConfig) -> None:
     regeneration: the tier re-provisions only at bootstrap or on an
     explicit --bless-tools, so an ordinary regeneration (e.g. a model
     blessing) must not orphan them."""
-    targets_by_asp = {asp_id: with_asp_targids(targets)
-                      for asp_id, targets in cfg.verification_targets.items()}
-    asp_args = {asp_id: dict(targets)
-                for asp_id, targets in targets_by_asp.items()}
+    _build_tier_dir(cfg, cfg.verification_id, cfg.verification_targets)
+
+
+def render_tests(cfg: RocqExampleConfig, props_text: str) -> bool:
+    """Render the spec test module from `props_text` (the statements being
+    blessed, or the blessed bytes) per cfg.render_strategy. Returns True
+    when the file changed. A RenderRefusal is a blessing refusal: a spec
+    the renderer cannot express would be blessed under-tested."""
+    if cfg.render_strategy != "deterministic":
+        raise SystemExit(
+            f"--render-strategy {cfg.render_strategy}: not landed yet "
+            "(stage 3 of docs/rocq_tests_plan.md); the deterministic "
+            "renderer is the default")
+    try:
+        text = render_spec_tests(props_text, cfg.impl_name, cfg.spec_name)
+    except RenderRefusal as e:
+        raise SystemExit(f"blessing refused: {cfg.props_rel} cannot be "
+                         f"rendered as tests — {e}")
+    path = cfg.spec_rs_file
+    if path.is_file() and path.read_text() == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return True
+
+
+def build_tests_protocol_dir(cfg: RocqExampleConfig, props_text: str) -> None:
+    """(Re)generate the tests dir: the rendering + harness anchors, the
+    cargo run with its coverage contract, cargo hashed and woven in."""
+    _build_tier_dir(cfg, cfg.tests_id, cfg.tests_targets(props_text))
+
+
+def _build_tier_dir(cfg: RocqExampleConfig, pid: str, targets: dict) -> None:
+    targets_by_asp = {asp_id: with_asp_targids(t)
+                      for asp_id, t in targets.items()}
+    asp_args = {asp_id: dict(t) for asp_id, t in targets_by_asp.items()}
     term = _tier_term(targets_by_asp)
     session, manifest = TIER_SESSION, TIER_MANIFEST
     if TOOL_CADENCE == "per_use":
         asp_args, term, session, manifest = weave_tool_measurements(
             asp_args, term, session, manifest)
-    d = FIXTURES / cfg.verification_id
+    d = FIXTURES / pid
     d.mkdir(exist_ok=True)
+    # goldens live in asp_args.json ONLY: provisioning rewrites that file,
+    # never the term's inline node args, and node args take precedence at
+    # run time — so a golden carried into a term node by shared reference
+    # would outlive every re-provisioning (the rendering anchor of a
+    # re-blessed tests class then refutes against the stale golden).
+    # carry_goldens is non-mutating for exactly this reason.
     if (d / "asp_args.json").is_file():
         installed = json.loads((d / "asp_args.json").read_text())
-        for asp_id, targets in asp_args.items():
-            for targ, args in targets.items():
-                prev = (installed.get(asp_id) or {}).get(targ) or {}
-                for key in ("golden_b64", "golden_ts"):
-                    if prev.get(key) and not args.get(key):
-                        args[key] = prev[key]
+        asp_args = carry_goldens(installed, asp_args)
     (d / "session.json").write_text(json.dumps(session, indent=2) + "\n")
     (d / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (d / "asp_args.json").write_text(json.dumps(asp_args, indent=2) + "\n")
     (d / "term.json").write_text(json.dumps(term, indent=2) + "\n")
     (d / "meta.json").write_text(
-        json.dumps(cfg.tier_meta[cfg.verification_id], indent=2) + "\n")
+        json.dumps(cfg.tier_meta[pid], indent=2) + "\n")
     n_cmds = sum(len(t) for a, t in asp_args.items() if a != "hashfile")
-    n_tools = len(asp_args.get("hashfile", {}))
-    print(f"  {cfg.verification_id}: {n_cmds} targets"
-          + (f" + {n_tools} woven tool measurements" if n_tools else ""))
+    n_hashes = len(asp_args.get("hashfile", {}))
+    print(f"  {pid}: {n_cmds} targets"
+          + (f" + {n_hashes} hash anchors (tools, renderings)" if n_hashes else ""))
 
 
 def build_protocol_dirs(cfg: RocqExampleConfig,
@@ -434,7 +593,48 @@ def build_protocol_dirs(cfg: RocqExampleConfig,
     build_tier_protocol_dir(cfg)
     protocols[cfg.verification_id] = ProtocolDir.load(
         str(FIXTURES / cfg.verification_id))
+    if cfg.tests_crate:
+        # the tests are a rendering of the BLESSING: re-rendered when the
+        # model is (re)blessed (from the statements being blessed), or when
+        # the rendering is missing (from the installed blessed bytes)
+        blessing = bless_model or not (model_dir / "asp_args.json").is_file() \
+            or not any(a.get("golden_b64") for a in
+                       protocols[cfg.model_id].asp_args.get("readfile", {}).values())
+        props_text = (cfg.props_file.read_text() if blessing
+                      else _blessed_text(cfg, protocols))
+        if blessing or not cfg.spec_rs_file.is_file():
+            if render_tests(cfg, props_text):
+                print(f"  {cfg.tests_id}: rendered {cfg.spec_rs_rel} from "
+                      f"{'the statements being blessed' if blessing else 'the blessed bytes'}")
+        build_tests_protocol_dir(cfg, props_text)
+        protocols[cfg.tests_id] = ProtocolDir.load(str(FIXTURES / cfg.tests_id))
     return protocols
+
+
+_SIG = {"TERM_CONSTRUCTOR": "asp", "TERM_BODY": {"ASP_CONSTRUCTOR": "SIG"}}
+
+
+def tests_provision_variant(protocol):
+    """The hashes-only provisioning term for the tests class:
+    lseq( lseq( bseq_chain(hashfile...), SIG ), APPR ) over every hash
+    anchor (tools, rendering, harness) and NOT the cargo run. The
+    rendering follows the blessing, so the class is re-signed with every
+    blessing — but a spec-first blessing may precede the implementation
+    that passes its tests, and a signed bundle must never embed a tree's
+    test outcome (it would poison every later readiness verify). The
+    episode term runs cargo; readiness verifies only the hash anchors."""
+    nodes = [
+        {"TERM_CONSTRUCTOR": "asp", "TERM_BODY": {
+            "ASP_CONSTRUCTOR": "ASPC",
+            "ASP_BODY": {"ASP_ID": "hashfile", "ASP_TARG_ID": targ}}}
+        for targ in protocol.asp_args.get("hashfile", {})
+    ]
+    acc = nodes[0]
+    for node in nodes[1:]:
+        acc = {"TERM_CONSTRUCTOR": "bseq", "TERM_BODY": ["both_paths", acc, node]}
+    term = {"TERM_CONSTRUCTOR": "lseq", "TERM_BODY": [
+        {"TERM_CONSTRUCTOR": "lseq", "TERM_BODY": [acc, _SIG]}, _APPR]}
+    return protocol.model_copy(update={"term": term})
 
 
 def load_protocols(cfg: RocqExampleConfig) -> dict:
@@ -485,6 +685,15 @@ def provision_flow(cfg: RocqExampleConfig, protocols: dict,
             / "provision_bundle.json").is_file()
         if bless_tools or tools_unprovisioned:
             measured[cfg.verification_id] = verification
+    tests = protocols.get(cfg.tests_id) if cfg.tests_crate else None
+    if tests is not None:
+        tests_unprovisioned = not (
+            GOLDEN_ROOT / "_bundles" / cfg.tests_id
+            / "provision_bundle.json").is_file()
+        if bless_model or model_unblessed or bless_tools or tests_unprovisioned:
+            # re-signed with every blessing (the rendering follows it) and
+            # on --bless-tools (cargo's hashes) — hashes only, never the run
+            measured[cfg.tests_id] = tests_provision_variant(tests)
     snapshot = TargetSnapshot.capture(measured, dest=GOLDEN_ROOT)
     print(f"golden captured: {len(snapshot.files)} files")
     client = CvmSubprocessClient()
@@ -707,6 +916,26 @@ def tamper_audit(cfg: RocqExampleConfig) -> bytes:
     path.write_text("\n".join(lines) + "\n")
     print(f"Deleted 'Print Assumptions {goal}.' from {cfg.audit_rel} — "
           "audit coverage silently shrank")
+    return original
+
+
+def tamper_tests(cfg: RocqExampleConfig) -> bytes:
+    """Rendering COVERAGE tamper: delete one goal's test function from the
+    rendered spec module. The remaining tests still pass — only the
+    rendering's byte anchor (hash vs the blessed rendering's golden)
+    refutes, before cargo ever runs; beneath it the appraiser's count
+    check would catch it too. The regeneration rung re-renders from the
+    BLESSED statements and re-attests. Returns the pristine bytes."""
+    path = cfg.spec_rs_file
+    original = path.read_bytes()
+    text = original.decode()
+    names = re.findall(r"^fn (test_\w+)\(\)", text, re.M)
+    victim = names[len(names) // 2]
+    start = text.index(f"#[cfg(test)]\n#[test]\nfn {victim}()")
+    end = text.index("\n}\n", start) + 3
+    path.write_text(text[:start] + text[end:])
+    print(f"Deleted `{victim}` from {cfg.spec_rs_rel} — the rendering's "
+          "coverage silently shrank")
     return original
 
 
@@ -1127,20 +1356,41 @@ def attest_episode(cfg: RocqExampleConfig, protocols: dict,
     episodes = {cfg.entry("model"): cfg.model_id,
                 cfg.entry("contracts"): cfg.contracts_id,
                 cfg.entry("verification"): cfg.verification_id}
+    tests_chain = []
+    # gated on the protocol being LOADED, not just configured: callers that
+    # attest a subset of the classes (tests, --status) get no tests entry
+    has_tests = bool(cfg.tests_crate) and cfg.tests_id in protocols
+    if has_tests:
+        # the tests class is ALWAYS-RUN; its one automatic repair is
+        # regeneration of the rendering from the BLESSED bytes, which
+        # requests the in-session restart itself (declines, spending no
+        # restart, when the rendering is canonical — a behavioral
+        # refutation then escalates with the failing test named)
+        episodes[cfg.entry("tests")] = cfg.tests_id
+        tests_chain = [
+            TestsRegenerateKS(crate_root=str(cfg.tests_crate),
+                              spec_rel=cfg.spec_rs_rel,
+                              impl_name=cfg.impl_name,
+                              spec_name=cfg.spec_name,
+                              blessed_text=_blessed_text(cfg, protocols),
+                              restart_budget=cfg.restart_budget or 1)]
     starter = StartAttestationKS(episodes=episodes)
-    for ks in (*model_fail, *ver_chain, starter):
+    for ks in (*model_fail, *ver_chain, *tests_chain, starter):
         controller.add_ks(ks)
     controller.route(cfg.entry("model"), on_pass=[], on_fail=model_fail)
     controller.route(cfg.entry("contracts"), on_pass=[],
                      on_fail=[*oob, *restore])
     controller.route(cfg.entry("verification"), on_pass=[], on_fail=ver_chain)
+    if has_tests:
+        controller.route(cfg.entry("tests"), on_pass=[], on_fail=tests_chain)
     controller.blackboard.write_entry(
         key=cfg.entry("ready"), predicate="protocol_check",
         measurement=readiness_request(list(protocols)))
     controller.route(cfg.entry("ready"), on_pass=[starter], on_fail=[])
     controller.run()
     print(trust_summary(controller.blackboard,
-                        semantic=[cfg.verification_id]))
+                        semantic=[cfg.verification_id,
+                                  *([cfg.tests_id] if cfg.tests_crate else [])]))
     detail = _escalation_detail(controller.blackboard)
     if detail:
         print(f"\n{detail}")
@@ -1181,6 +1431,28 @@ def run_cli(cfg: RocqExampleConfig, description: str) -> None:
                              "only the audit file's byte anchor (hash vs "
                              "the blessed canonical rendering) refutes; "
                              "the regeneration rung repairs")
+    parser.add_argument("--tamper-tests", action="store_true",
+                        help="rendering tamper: delete one goal's test from "
+                             "the rendered spec module (the remaining tests "
+                             "still pass) — the rendering's byte anchor "
+                             "refutes BEFORE cargo runs; the regeneration "
+                             "rung re-renders from the BLESSED statements "
+                             "and re-attests in-session")
+    parser.add_argument("--tamper-behavior", action="store_true",
+                        help="behavior tamper, measured: invert the "
+                             "implementation's hot response and run the "
+                             "ordinary episode — the tests class refutes the "
+                             "goal BY NAME in milliseconds; the verification "
+                             "class can only say the proofs no longer build "
+                             "(the repair arc is --tamper-impl)")
+    parser.add_argument("--render-strategy", choices=RENDER_STRATEGIES,
+                        default=None,
+                        help="specs -> tests generation for the tests class "
+                             "(docs/rocq_tests_plan.md): deterministic "
+                             "(default; the template renderer, re-derivable "
+                             "from the blessed bytes) | llm | pause (the "
+                             "out-of-band work order) — llm and pause land "
+                             "in stage 3")
     parser.add_argument("--tamper-axiom", action="store_true",
                         help="smuggle an Axiom asserting the goal and prove "
                              "by it — elaborates cleanly, the audit names "
@@ -1291,8 +1563,20 @@ def run_cli(cfg: RocqExampleConfig, description: str) -> None:
     configure_ledger(cli.ledger, cli.bundle_shape)
 
     if sum((cli.tamper, cli.tamper_admitted, cli.tamper_axiom,
-            cli.tamper_audit, cli.tamper_audit_subst)) > 1:
+            cli.tamper_audit, cli.tamper_audit_subst, cli.tamper_tests,
+            cli.tamper_behavior)) > 1:
         parser.error("pick one tamper arc per run")
+    if (cli.tamper_tests or cli.tamper_behavior) and not cfg.tests_crate:
+        parser.error("this scenario has no tests class configured (tests_crate)")
+    if cli.render_strategy:
+        if not cfg.tests_crate:
+            parser.error("--render-strategy configures the tests class; this "
+                         "scenario has none (tests_crate)")
+        cfg.render_strategy = cli.render_strategy
+        if cli.render_strategy != "deterministic":
+            parser.error(f"--render-strategy {cli.render_strategy}: not landed "
+                         "yet (stage 3 of docs/rocq_tests_plan.md) — the "
+                         "deterministic renderer is the default")
     if (cli.bless_model or cli.bless_tools) and not cli.provision:
         parser.error("--bless-model/--bless-tools are provisioning-time "
                      "acts; use them with --provision")
@@ -1410,6 +1694,8 @@ def run_cli(cfg: RocqExampleConfig, description: str) -> None:
     pristine_audit = (tamper_audit(cfg) if cli.tamper_audit
                       else tamper_audit_subst(cfg)
                       if cli.tamper_audit_subst else None)
+    pristine_spec_rs = tamper_tests(cfg) if cli.tamper_tests else None
+    pristine_impl = tamper_impl(cfg) if cli.tamper_behavior else None
     policy = "restore" if cli.immutable_model else "escalate"
     try:
         attest_episode(cfg, protocols, repair=cli.repair, pause=cli.pause,
@@ -1429,6 +1715,12 @@ def run_cli(cfg: RocqExampleConfig, description: str) -> None:
         if pristine_audit is not None:
             (cfg.package_root / cfg.audit_rel).write_bytes(pristine_audit)
             print(f"Restored pristine {cfg.audit_rel}")
+        if pristine_spec_rs is not None:
+            cfg.spec_rs_file.write_bytes(pristine_spec_rs)
+            print(f"Restored pristine {cfg.spec_rs_rel}")
+        if pristine_impl is not None:
+            (cfg.package_root / cfg.impl_rel).write_bytes(pristine_impl)
+            print(f"Restored pristine {cfg.impl_rel}")
         restored = golden.restore()
         if restored:
             print(f"\nRestored {len(restored)} live target(s) from golden")

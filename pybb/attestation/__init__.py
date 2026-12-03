@@ -94,6 +94,13 @@ from .synthesis import (
     TacticPortfolioEngine,
     splice_proof,
 )
+from .rocq_tests import (
+    RENDER_STRATEGIES,
+    RenderRefusal,
+    TestsRegenerateKS,
+    render_spec_tests,
+    rocq_test_names,
+)
 from .rocq_synthesis import (
     AuditRegenerateKS,
     RocqSpecGuidedImplEngine,
@@ -214,6 +221,11 @@ __all__ = [
     "splice_proof",
     "PackageContext",
     "AuditRegenerateKS",
+    "RENDER_STRATEGIES",
+    "RenderRefusal",
+    "TestsRegenerateKS",
+    "render_spec_tests",
+    "rocq_test_names",
     "RocqSpecGuidedImplEngine",
     "RocqSliceRestoreKS",
     "RocqImplSynthesisKS",

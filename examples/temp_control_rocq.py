@@ -17,6 +17,10 @@ intermediate lemmas are workflow-owned and freely mutable
     TempControl/Impl.v        mutable: the implementation candidate.
     TempControl/Proofs.v      mutable: seed proofs + spec_holds +
                               intermediate lemmas.
+    ../temp-control-rocq-tests  the tests class harness: src/spec.rs is
+                              RENDERED from the blessed Props.v (one grid
+                              test per goal), build.rs transliterates the
+                              live Impl.v, `cargo test` is the measurement.
     Assumptions.v             the provability audit, at the PACKAGE ROOT,
                               outside the theory: one Print Assumptions
                               per goal, recompiled fresh every episode
@@ -194,6 +198,11 @@ CONFIG = RocqExampleConfig(
     # checklist's build-failure refinement); admitting it too is the
     # documented follow-up
     isolation_keep=["hot_means_not_cold"],
+    # the tests class (docs/rocq_tests_plan.md): the attested Rust harness
+    # whose spec module is rendered from the blessed Props.v and whose
+    # build.rs transliterates the live Impl.v; deterministic rendering by
+    # default (--render-strategy)
+    tests_crate=REPO / "targets" / "temp-control-rocq-tests",
 )
 
 if __name__ == "__main__":
