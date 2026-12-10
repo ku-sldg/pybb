@@ -64,23 +64,6 @@ class CannedClient(AttestationClient):
             return {"TYPE": "RESPONSE", "ACTION": "RUN", "SUCCESS": False, "PAYLOAD": "boom"}
         return self.raw if kind == "measurement" else self.appr
 
-    def canonical(self, manifest, request):
-        return canned_canonical(manifest, request)
-
-
-def canned_canonical(manifest: dict, request: dict) -> dict:
-    """A stand-in for `cvm --canonical`: canonical JSON lines and their
-    base64 sha256 (consistent with each other, NOT with any real package's
-    prov:input slots, which these canned packages do not carry)."""
-    import hashlib
-    from pybb.attestation.ledger import canonical_json
-
-    def one(obj):
-        line = canonical_json(obj).decode()
-        return line, base64.b64encode(hashlib.sha256(line.encode()).digest()).decode()
-
-    return {"manifest": one(manifest), "session": one(request["ATTESTATION_SESSION"]),
-            "term": one(request["TERM"]), "evidence": one(request["EVIDENCE"])}
 
 
 @pytest.fixture

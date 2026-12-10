@@ -245,8 +245,8 @@ immuclient query "SELECT key, role, passed, created_at FROM attestation_records 
 ## 7. Verify provenance, bless a rebuilt stack
 
 A measurement's provenance is compared slot by slot with the reference (the
-blessing in force, or `--against blessing/<bid>`); `reproduce` has your own
-CVM reprint the bundle's archived inputs and checks the digests. Take the
+blessing in force, or `--against blessing/<bid>`); `reproduce` runs the
+bundle's archived inputs on your own CVM and compares the digests. Take the
 bundle ids from `list`:
 
 ```bash

@@ -18,8 +18,8 @@ it (`asp:<id>`). pybb computes none of this; it:
     package's own values are never its expectation (plan T.10.10 stands);
   - records the operator's blessing of a measurement bundle (`bless`);
   - reports, for any bundle, how its slots compare with the reference
-    (`verify_prov`), and lets a verifier reprint and re-digest a bundle's
-    archived inputs with its own CVM (`reproduce`).
+    (`verify_prov`), and lets a verifier run a bundle's archived inputs on
+    its own CVM and compare the digests (`reproduce`).
 """
 
 from __future__ import annotations
@@ -32,9 +32,11 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel
 
+from .client import ProtocolDir
 from .ledger import (
     INPUT_KEYS,
     PROV_INPUTS,
+    STACK_KEYS,
     BlessingRecord,
     BundleRecord,
     EvidenceLayoutError,
@@ -57,7 +59,6 @@ from .ledger_runs import (
     _measure_step,
     blob_ref,
     build_bundle_record,
-    canonical_inputs,
     fetch_bundle,
     measurement_request,
     record_env,
@@ -266,8 +267,7 @@ def ensure_reference(client: Any, lp: Any, ledger: Ledger, config: LedgerConfig,
         raise LedgerError("reference measurement: the CVM returned a package without provenance events")
     rec = build_bundle_record("measurement", lp, step.payload, step.desc,
                               blob_ref(step.ref, remote_stores=remote_stores(config)), config,
-                              exception_reason=exception_reason, shape="measure", request=step.request,
-                              client=client)
+                              exception_reason=exception_reason, shape="measure", request=step.request)
     ledger.commit_bundles([rec])
     return f"bundle/{rec.key_id}", view, rec.key_id
 
@@ -347,12 +347,27 @@ def archived_request(bundle: BundleRecord, config: Optional[LedgerConfig] = None
     return parts["manifest"], req
 
 
-def request_digests(client: Any, bundle: BundleRecord, config: Optional[LedgerConfig] = None) -> Dict[str, str]:
-    """The `input:*` values the verifier's CVM prints for a bundle's archived
-    request (`cvm --canonical`): what its `prov:input` slots must equal."""
+def rerun_prov(client: Any, bundle: BundleRecord, config: Optional[LedgerConfig] = None) -> ProvView:
+    """The provenance this machine's CVM reports for a run of the bundle's
+    archived request: the same `input:*` digests when it parses the same
+    inputs, its own `self` and `version`. Raises LedgerError when the run
+    fails or carries no provenance."""
     manifest, req = archived_request(bundle, config)
-    canon = canonical_inputs(client, manifest, req)
-    return {f"input:{w}": canon[w][1] for w in PROV_INPUTS}
+    proto = ProtocolDir(protocol_id=bundle.protocol_id, path="", term=req["TERM"], session=req["ATTESTATION_SESSION"],
+                        manifest=manifest, prebuilt_request=req)
+    resp = client.run_protocol(proto)
+    if not isinstance(resp, dict) or not resp.get("SUCCESS"):
+        raise LedgerError(f"run of bundle {bundle.key_id[:16]}…'s request failed: {(resp or {}).get('PAYLOAD')}")
+    view = prov_values(resp["PAYLOAD"], req["ATTESTATION_SESSION"])
+    if view is None:
+        raise LedgerError(f"run of bundle {bundle.key_id[:16]}…'s request carries no provenance")
+    return view
+
+
+def request_digests(client: Any, bundle: BundleRecord, config: Optional[LedgerConfig] = None) -> Dict[str, str]:
+    """The `input:*` values a run of the bundle's archived request reports:
+    what its `prov:input` slots must equal."""
+    return dict(rerun_prov(client, bundle, config).inputs)
 
 
 def prov_goldens_for_stored(client: Any, ledger: Ledger, config: LedgerConfig, target: BundleRecord,
@@ -363,8 +378,8 @@ def prov_goldens_for_stored(client: Any, ledger: Ledger, config: LedgerConfig, t
     from the reference — `against` (a `blessing/<bid>` key or a measurement
     bid) when given, else the target writer's reference recorded BEFORE the
     target. An appraisal package's inputs are instead the digests the
-    verifier's CVM prints over the bundle's own archived request: no earlier
-    run ever received the package it judged. Raises LedgerError when the
+    verifier's CVM reports for a run of the bundle's own archived request:
+    no earlier run ever received the package it judged. Raises LedgerError when the
     reference is missing: a package's own values are never its expectation."""
     if against:
         key, rv = named_reference(ledger, config, against)
@@ -577,48 +592,44 @@ def verify_prov(ledger: Ledger, config: LedgerConfig, bundle: BundleRecord, clie
 
 
 class Reproduction(BaseModel):
-    """A verifier's own `cvm --canonical` over a bundle's archived input
-    blobs, compared with what the bundle carries: each line must reprint
-    byte for byte and each digest must equal the package's `input:*` slot.
-    Equal `self` and `version` with the verifier's own runs mean the same
-    release; that comparison is `verify_prov`'s."""
+    """A run of a bundle's archived request on THIS machine's CVM, compared
+    with the package: every `input:*` digest must be reproduced; equal
+    `self` and `version` mean the verifier runs the same release."""
 
     bid: str
     prov: bool = False
-    lines_equal: Dict[str, bool] = {}
     equal: Dict[str, bool] = {}
     mine: Dict[str, str] = {}
     theirs: Dict[str, str] = {}
     error: str = ""
 
+    @property
+    def same_release(self) -> bool:
+        return all(self.equal.get(k) for k in STACK_KEYS)
+
     def __bool__(self) -> bool:
-        return self.prov and not self.error and all(self.equal.get(k) for k in INPUT_KEYS) \
-            and all(self.lines_equal.values())
+        return self.prov and not self.error and all(self.equal.get(k) for k in INPUT_KEYS)
 
 
 def reproduce(client: Any, ledger: Ledger, config: LedgerConfig, bundle: BundleRecord) -> Reproduction:
-    """Fetch the bundle's four request blobs, have THIS machine's CVM print
-    them canonically with their digests, and compare with the blobs and the
-    package's `input:*` slots. No digest is computed by pybb."""
+    """Fetch the bundle's four request blobs, run them on this machine's CVM,
+    and compare its `input:*`, `self` and `version` with the package's. No
+    digest is computed by pybb."""
+    keys = (*INPUT_KEYS, *STACK_KEYS)
     out = Reproduction(bid=bundle.key_id)
     view = prov_view_of(ledger, bundle, config)
     if view is None:
         out.error = "bundle carries no provenance"
         return out
-    out.prov, out.theirs = True, dict(view.inputs)
+    out.prov, out.theirs = True, {k: view.values[k] for k in keys if k in view.values}
     try:
-        manifest, req = archived_request(bundle, config)
-        canon = canonical_inputs(client, manifest, req)
+        mine = rerun_prov(client, bundle, config)
     except LedgerError as e:
         out.error = str(e)
         return out
     except Exception as e:
-        out.error = f"canonical printing failed: {e}"
+        out.error = f"run failed: {e}"
         return out
-    for w in PROV_INPUTS:
-        line, digest = canon[w]
-        blob = request_blob(bundle, w, config) or b""
-        out.lines_equal[f"input:{w}"] = blob.decode("utf-8", "replace") == line
-        out.mine[f"input:{w}"] = digest
-        out.equal[f"input:{w}"] = digest == out.theirs.get(f"input:{w}")
+    out.mine = {k: mine.values[k] for k in keys if k in mine.values}
+    out.equal = {k: out.mine.get(k) == out.theirs.get(k) for k in keys}
     return out

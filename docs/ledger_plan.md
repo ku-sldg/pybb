@@ -3178,8 +3178,8 @@ prov:asp   {asp: <id>}       sha256 of the binary resolved for <id>, taken right
 Measured by `test/prov_term.py` (37 checks) and cvm-mcp's
 `testing/prov_sweep.py`: `prov (hashfile)` is eight slots; two occurrences
 of an ASP are two pairs; `@q[prov t]` and `bpar` are measured by the CVM
-that runs each part; `cvm --canonical` prints the four inputs whose sha256
-are the four `prov:input` slots.
+that runs each part. (A `cvm --canonical` reprint mode existed 2026-12-09
+to 2026-12-10; a run of the archived request gives the same digests.)
 
 ### U.1 What T leaves behind
 
@@ -3192,7 +3192,7 @@ are the four `prov:input` slots.
 | role `cert`, `certify`, `ensure_cert`, registration (T.6) | **gone**: the reference is an ordinary measurement bundle whose term carries `prov`, blessed by the operator (U.3) |
 | `CertView`, `split_certified`, `_is_cert_type`, `cert_slot_name` | **replaced** by `ProvView`/`prov_values`: the `prov:*` events anywhere in a type, keyed `self`, `version`, `input:<which>`, `asp:<id>#<n>` (n-th occurrence) |
 | `LedgerConfig.certify` policy | **renamed** `prov`, same values (`always`, `episode`, `manual`, `interval:<s>`): whether a run's term is wrapped |
-| `request: RequestFiles` (`json.dumps` bytes) | **kept, changed**: the four canonical blobs exactly as `cvm --canonical` prints them (the decoder is order-insensitive since copland-spec PR #4), named by the digest the same command prints beside each, so `sha256(blob) == prov:input slot` (prov design §8a); pybb computes no hash |
+| `request: RequestFiles` (`json.dumps` bytes) | **kept, changed**: four blobs, `evidence` added, each input as sent and content-addressed by its own sha256; the `input:*` digests are the package's, reproduced by running the blobs (prov design §8a) |
 | blessing per protocol (T.7a) | **kept**: a blessing names a measurement bundle of that protocol by this writer |
 
 ### U.2 Runs
@@ -3216,7 +3216,7 @@ are the four `prov:input` slots.
   `[sig, six stack slots (self, version, manifest, session, term, evidence),
   meas(nonce), nonce, hashevidence, APPR…]` (the stack is a branch beside
   the measured term since 2026-12-10; it was sequenced before it), and
-  `cvm --canonical` over the appraisal request prints the digest the
+  a run of the archived appraisal request reports the digest the
   package's `input:evidence` slot holds.
 - **Provisioning**: plain, as T.10.8.
 - **Combined** (M.2): the block wraps the appraiser's nonce only, as in the
@@ -3242,15 +3242,14 @@ live appraisal of a measurement, and for a stored one:
   configured differently", exactly what T's registration detected but
   without a second bundle.
 - **inputs** of an appraisal package (judged later, by its audit): the
-  digests the verifier's own CVM prints over the bundle's four archived
-  request blobs (`cvm --canonical`, each canonical line followed by its
-  base64 sha256, added 2026-12-09); `input:evidence` is thereby the digest
-  of the package it judged. No earlier run received that package, so no
-  reference holds these; pybb compares slot values and hashes nothing (Q.1
-  stays at zero). Recorded as `GoldenProvenance(source="request")`.
-- **archived request blobs** are the CVM's canonical lines themselves, so
-  sha256(blob) is the slot value and a verifier's `--canonical` reprints
-  them byte for byte.
+  digests the verifier's own CVM reports for a run of the bundle's four
+  archived request blobs (2026-12-10; a `--canonical` reprint mode served
+  this 2026-12-09); `input:evidence` is thereby the digest of the package
+  it judged. No earlier run received that package, so no reference holds
+  these; pybb compares slot values and hashes nothing (Q.1 stays at zero).
+  Recorded as `GoldenProvenance(source="request")`.
+- **archived request blobs** are the inputs as sent, named by their own
+  sha256; the digests live in the package.
 
 `inject_prov_goldens(et, goldens)` puts `golden_b64` into each `prov:*`
 event's args by key; `goldenbytes_appr` judges, as today.
@@ -3261,7 +3260,7 @@ event's args by key; `goldenbytes_appr` judges, as today.
   `goldens_check` — the goldens in a stored appraisal package (read off its
   `prov:*` events, which the `goldenbytes_appr` duals inherit) must equal the
   reference its `golden_provenance` names; `request` goldens are reproduced
-  with `cvm --canonical` over the judged bundle's archived request. Reported
+  by a run of the judged bundle's archived request. Reported
   by `verify_prov`, enforced by the audit of an appraisal bundle (fails,
   `error` on the record). Binding: `signed` when the appraisal run was
   wrapped (its `input:evidence` slot digests the evidence it received,
@@ -3277,10 +3276,9 @@ event's args by key; `goldenbytes_appr` judges, as today.
   against (U.3) and, per key, equal or not; a mismatch names the ASP id and
   occurrence. Replaces `verify_cert`. For a bundle without `prov` in its
   term: `prov: false`, nothing inferred.
-- `reproduce(bid)`: `cvm --canonical` over the four archived blobs must
-  reprint them byte for byte, and their sha256 must equal the package's
-  `input:*` slots. Equal `self`/`version`: the verifier runs the same
-  release. Replaces `reproduce_cert`.
+- `reproduce(bid)`: a run of the four archived blobs on the verifier's CVM
+  must report the package's `input:*` slots. Equal `self`/`version`: the
+  verifier runs the same release. Replaces `reproduce_cert`.
 - `bless <bid>` unchanged in form, now over a measurement bundle; `certify`
   and `audit <cert bid>` go (the per-binary detail is in every measurement).
 - `ledger_cert.py` → `ledger_prov.py` (`show`, `verify`, `reproduce`,
@@ -3302,7 +3300,7 @@ event's args by key; `goldenbytes_appr` judges, as today.
    `BlessingRecord.cert_bid` → `bundle_bid`; `certified` property →
    `prov` (the term contains `prov`).
 2. `ledger_runs.py`: `measurement_term`/`appraisal_term`/`combined_term`
-   wrap per policy; `request_files` from `cvm --canonical`; `_run` stays a
+   wrap per policy; `request_files` archives the inputs as sent; `_run` stays a
    `RUN`; delete `certified_payload`; readers fold pairs; `attest`/
    `measure`/`appraise_bundle` call `prov_goldens_for_run`/`_stored`.
 3. `ledger_cert.py` → `ledger_prov.py`: `stack_reference`,
@@ -3326,9 +3324,8 @@ event's args by key; `goldenbytes_appr` judges, as today.
 
 1. Signature placement: `prov (M) -> !`, everything signed, the `sig`
    binary unmeasured and vouched for by the signature verifying.
-2. The `evidence` input expectation for appraisal runs comes from
-   `cvm --canonical`, which now prints each line's digest; pybb hashes
-   nothing.
+2. The `evidence` input expectation for appraisal runs comes from a run
+   of the archived request; pybb hashes nothing.
 3. Reference selection: a blessing, else the writer's latest earlier
    `prov` bundle of the protocol; an ASP absent from the reference fails
    closed.

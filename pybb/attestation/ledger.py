@@ -221,12 +221,10 @@ class ProvisionInfo(BaseModel):
 
 
 class RequestFiles(BaseModel):
-    """The four inputs of the run as the CVM parsed them (plan U.1, prov
-    design §8a): the manifest, the session, the term and the initial
-    evidence, each archived as a content-addressed `json` blob holding the
-    CVM's canonical printing (`cvm --canonical`), so that sha256(blob) is
-    the run's `prov:input` slot for that input and anyone can re-run the
-    protocol or reprint the inputs."""
+    """The four inputs of the run as sent (plan U.1, prov design §8a): the
+    manifest, the session, the term and the initial evidence, each archived
+    as a content-addressed `json` blob, so that anyone can run them again
+    and compare the `prov:input` slots."""
 
     manifest: BlobRef
     session: BlobRef

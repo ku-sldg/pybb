@@ -17,8 +17,8 @@ an appraisal bundle it also checks that the goldens pybb handed the CVM were
 the reference's values (bound by the appraisal's own signature when that run
 was wrapped, by the ledger hash alone under policy `manual`).
 `reproduce` is the verifier's own check: it fetches the bundle's four
-archived input blobs, has THIS machine's CVM reprint them with their
-digests, and compares with the blobs and the package's `input:*` slots.
+archived input blobs, runs them on THIS machine's CVM, and compares its
+`input:*`, `self` and `version` with the package's.
 `list` prints the measurement bundles that carry provenance, and which are
 blessed.
 
@@ -144,9 +144,8 @@ def cmd_reproduce(args, ledger, config) -> int:
         print("ERROR:", r.error)
         return 1
     for k in sorted(r.theirs):
-        print(f"  {k:16s} theirs {r.theirs[k]}  mine {r.mine.get(k, '-')}  "
-              f"{'equal' if r.equal.get(k) else 'DIFFER'}  line {'reprints' if r.lines_equal.get(k) else 'DIFFERS'}")
-    print("same inputs parsed:", bool(r))
+        print(f"  {k:16s} theirs {r.theirs[k]}  mine {r.mine.get(k, '-')}  {'equal' if r.equal.get(k) else 'DIFFER'}")
+    print("same inputs parsed:", bool(r), " same release:", r.same_release)
     return 0 if r else 1
 
 
@@ -180,7 +179,7 @@ def main() -> int:
     v.add_argument("bid", nargs="?")
     v.add_argument("--latest", metavar="PROTOCOL_ID")
     v.add_argument("--against")
-    rp = sub.add_parser("reproduce", help="reprint and re-digest a bundle's archived inputs on this CVM")
+    rp = sub.add_parser("reproduce", help="run a bundle's archived inputs on this CVM and compare the digests")
     rp.add_argument("bid", nargs="?")
     rp.add_argument("--latest", metavar="PROTOCOL_ID")
     ls = sub.add_parser("list", help="measurement bundles with provenance, and blessings")

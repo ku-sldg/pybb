@@ -47,7 +47,7 @@ from pybb.attestation.ledger_runs import (
     term_has_prov,
 )
 from pydantic import TypeAdapter
-from test_ledger_runs import RAW, _has_appr, canned_canonical
+from test_ledger_runs import RAW, _has_appr
 
 FIXTURES = Path(__file__).parent / "fixtures"
 L1A = FIXTURES / "temp_control_aadl_slang_l1a"
@@ -57,33 +57,33 @@ MEASUREMENT = json.loads((P / "l1a_prov_measurement.response.json").read_text())
 APPRAISAL = json.loads((P / "l1a_prov_appraisal.response.json").read_text())
 REAPPRAISAL = json.loads((P / "l1a_prov_reappraisal.response.json").read_text())
 AUDIT = json.loads((P / "l1a_prov_audit.response.json").read_text())
-CANONICAL = {k: tuple(v) for k, v in json.loads((P / "l1a_prov_measurement.canonical.json").read_text()).items()}
 
 
 class ProvClient(AttestationClient):
     """Serves the recorded prov packages in the order the flow asks for them:
     prov measurements (reference, then the run), APPR runs over the 17-slot
     measurement (live appraisal, then reappraisal), the APPR run over the
-    27-slot appraisal package (the audit)."""
+    27-slot appraisal package (the audit). Once a list is down to its last
+    package it keeps serving it: a re-run of an archived request (plan U.4
+    `request_digests`, `reproduce`) reports the same inputs."""
 
     def __init__(self):
         self.measurements = [REFERENCE, MEASUREMENT]
         self.appraisals = [APPRAISAL, REAPPRAISAL]
         self.requests = []
 
+    @staticmethod
+    def _next(packages: list) -> dict:
+        return packages.pop(0) if len(packages) > 1 else packages[0]
+
     def run_protocol(self, protocol: ProtocolDir) -> dict:
         req = protocol.prebuilt_request
         self.requests.append(req)
         if not _has_appr(req["TERM"]):
-            return self.measurements.pop(0)
+            return self._next(self.measurements)
         if len(req["EVIDENCE"][0]["RawEv"]) == 27:
             return AUDIT
-        return self.appraisals.pop(0)
-
-    def canonical(self, manifest, request):
-        if not _has_appr(request["TERM"]):
-            return dict(CANONICAL)  # the real printing of the (deterministic) measurement request
-        return canned_canonical(manifest, request)
+        return self._next(self.appraisals)
 
 
 def _cfg(tmp_path, **kw) -> LedgerConfig:
@@ -141,8 +141,9 @@ def test_prov_values_read_off_real_packages():
     v = prov_values(MEASUREMENT["PAYLOAD"], lp.session)
     assert set(v.values) == {"self", "version", "asp:generate_nonce", "asp:hashfile", *(f"input:{w}" for w in PROV_INPUTS)}
     assert v.cvm_version and not v.conflicts and set(v.stack) == {"self", "version", "asp:generate_nonce", "asp:hashfile"}
-    assert v.inputs["input:term"] == CANONICAL["term"][1]  # what `cvm --canonical` prints is what the slot holds
-    assert v.inputs["input:evidence"] == CANONICAL["evidence"][1]
+    # the reference and the run were sent the same four inputs: same input digests, each a base64 sha256
+    assert v.inputs == prov_values(REFERENCE["PAYLOAD"], lp.session).inputs
+    assert all(len(base64.b64decode(d)) == 32 for d in v.inputs.values())
     a = prov_values(APPRAISAL["PAYLOAD"], lp.session)
     assert set(a.asps) == {"generate_nonce"} and a.values["self"] == v.values["self"]
     assert prov_values(RAW["PAYLOAD"], lp.session) is None  # a plain package carries no provenance
@@ -206,9 +207,9 @@ def test_prov_runs_reference_blessing_audits_and_readers(tmp_path):
     v = verify_prov(ledger, cfg, m)
     assert v and v.reference == r.reference and not v.blessed and set(v.equal) == set(mv.values)
     rp = reproduce(client, ledger, cfg, m)
-    assert rp and all(rp.lines_equal.values()) and rp.mine == rp.theirs
+    assert rp and rp.same_release and rp.mine == rp.theirs
     av = verify_prov(ledger, cfg, a, client)
-    assert av.prov and set(av.values) >= {"self", "version", "asp:generate_nonce"}
+    assert av and set(av.values) >= {"self", "version", "asp:generate_nonce"}  # its inputs: a re-run of its request
 
     # 3. bless the reference: later judgments cite the blessing
     b = bless(ledger, cfg, ref_bid, note="first install")
@@ -254,9 +255,9 @@ def test_prov_runs_reference_blessing_audits_and_readers(tmp_path):
     forge(forged[1])
     bad_gc = goldens_check(ledger, cfg, a, client, evidence=forged, session=sess)
     assert not bad_gc and bad_gc.differ == ["asp:hashfile"] and bad_gc.equal["self"] is True
-    # verify_prov on an appraisal bundle carries the check (its own input slots need a real CVM, not this canned one)
+    # verify_prov on an appraisal bundle carries the check
     vv = verify_prov(ledger, cfg, a, client)
-    assert vv.goldens and vv.goldens.binding == "signed" and vv.differ == sorted(f"input:{w}" for w in PROV_INPUTS)
+    assert vv and vv.goldens and vv.goldens.binding == "signed"
     # the audit of an appraisal whose archived evidence shows a forged golden fails and says why on its record
     from pybb.attestation.ledger import BlobRef, Location, sha256_hex
     forged_bytes = json.dumps(forged).encode()
@@ -314,15 +315,17 @@ def test_measure_only_establishes_the_reference_first(tmp_path):
     assert prov_view_of(ledger, ledger.get(r2.bid), cfg) is None
 
 
-def test_request_blobs_are_the_canonical_lines(tmp_path):
-    """U.2: what pybb archives is the CVM's canonical printing, so a verifier's
-    `--canonical` over the blobs reprints them byte for byte."""
-    proto = ProtocolDir.load(str(L1A))
-    lp = ledger_protocol(proto)
+def test_request_blobs_are_the_inputs_as_sent(tmp_path):
+    """U.2: the four archived blobs load back to the inputs pybb sent and are
+    named by their own sha256; the digests the CVM took of them are the
+    package's `input:*` slots, reproduced by a run (`reproduce`)."""
+    from pybb.attestation.ledger import sha256_hex
+    from pybb.attestation.ledger_runs import request_files
+
+    lp = ledger_protocol(ProtocolDir.load(str(L1A)))
     req = measurement_request(lp, prov=True)
-    canon = ProvClient().canonical(lp.manifest, req)
+    files = request_files(req, lp.manifest, _cfg(tmp_path))
+    sent = {"manifest": lp.manifest, "session": req["ATTESTATION_SESSION"], "term": req["TERM"], "evidence": req["EVIDENCE"]}
     for w in PROV_INPUTS:
-        line, digest = canon[w]
-        assert json.loads(line) == (req["TERM"] if w == "term" else req["EVIDENCE"] if w == "evidence"
-                                    else req["ATTESTATION_SESSION"] if w == "session" else lp.manifest)
-        assert len(base64.b64decode(digest)) == 32
+        data = Path(files[w].locations[0].path).read_bytes()
+        assert json.loads(data) == sent[w] and sha256_hex(data) == files[w].blob_sha256 and files[w].encoding == "json"

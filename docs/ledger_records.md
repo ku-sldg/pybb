@@ -56,7 +56,7 @@ and laid out. What the bundle is evidence *of* is its `role` and its
 | `exception_reason` | string or absent | set only when the run committed below the configured minimum assurance through an explicit exception |
 | `error` | string | non-empty on a measurement whose live appraisal run failed (plan N.4): the measurement is recorded alone, with why |
 | `shape` | string or absent | the term constructor that produced the package (plan M, N.5): `measure`, `appraise`, `combined`; absent on legacy or foreign bundles. Readers use it to pick the session typing a package lays out under |
-| `request` | RequestFiles or absent | the four inputs of the run as the CVM parsed them (plan U.2): the manifest, `ATTESTATION_SESSION`, `TERM` and initial `EVIDENCE`, each archived as a content-addressed `json` blob holding the CVM's canonical printing (`cvm --canonical`). sha256(blob) is the run's `input:*` provenance slot for that input, so anyone reprints the digests with their own CVM or re-runs the protocol. Present on every bundle pybb writes, wrapped in `prov` or not |
+| `request` | RequestFiles or absent | the four inputs of the run as pybb sent them (plan U.2): the manifest, `ATTESTATION_SESSION`, `TERM` and initial `EVIDENCE`, each archived as a content-addressed `json` blob. A run of them on a CVM of the same release reports the same `input:*` slots (`ledger_prov.reproduce`). Present on every bundle pybb writes, wrapped in `prov` or not |
 | `inputs` | list of InputRef, appraisal only | the bundles this run took as initial evidence: an appraisal names the one bundle it judged |
 | `verdict` | Verdict, appraisal only | the reading of this appraisal package |
 | `golden_provenance` | list of GoldenProvenance, appraisal only | where the goldens the CVM compared against came from (plan P.11); required and non-empty on every appraisal |
@@ -125,9 +125,9 @@ match. A rebuilt ASP binary or CVM fails the next run's `asp:<id>` or
 
 An appraisal package's own block is judged by its audit (plan B.6): its
 stack slots against the same reference, its `input:*` slots against the
-digests the verifier's CVM prints over the bundle's archived request
-(`cvm --canonical`; recorded as `{source: request}`), since no earlier run
-received the package it judged.
+digests the verifier's CVM reports for a run of the bundle's archived
+request (recorded as `{source: request}`), since no earlier run received
+the package it judged.
 
 ### What a reader derives (plan U.4)
 
@@ -137,9 +137,9 @@ reference the run was judged against (or `--against`), and whether that
 reference is a blessing. A report, not a verdict: the CVM's judgment is the
 appraisal that injected those values. For an unwrapped run (policy `manual`,
 or a run before the feature) it reports `prov: false` and infers nothing.
-`ledger_prov.reproduce(client, ledger, config, bundle)` has this machine's
-CVM reprint the bundle's four archived input blobs with their digests and
-compares them with the blobs and the package's `input:*` slots.
+`ledger_prov.reproduce(client, ledger, config, bundle)` runs the bundle's
+four archived inputs on this machine's CVM and compares its `input:*`,
+`self` and `version` with the package's.
 `examples/appraise_from_ledger.py` prints the view beside every bundle;
 `examples/ledger_prov.py show` prints it for one.
 
@@ -232,11 +232,10 @@ One per restore of a ledger from the evidence repo.
 `path` (file path, or `blobs/<sha256>.json[.gz]` inside the store).
 
 **RequestFiles** (plan U.2): `manifest`, `session`, `term`, `evidence` —
-four BlobRefs (`encoding: json`) holding the CVM's canonical printing of
-each input as it parsed it (`cvm --canonical`), so that sha256(blob) is the
-run's `input:*` slot. `ledger_prov.py reproduce <bid>` reprints them on the
-verifier's own CVM and compares lines and digests. An appraisal's `evidence`
-blob is the package it judged, which `inputs` also names.
+four BlobRefs (`encoding: json`) holding each input as pybb sent it.
+`ledger_prov.py reproduce <bid>` runs them on the verifier's own CVM and
+compares the `input:*` digests. An appraisal's `evidence` blob is the
+package it judged, which `inputs` also names.
 
 **NonceInfo**: `asp` (`generate_nonce`), `b64` (the nonce bytes).
 

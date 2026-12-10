@@ -111,8 +111,6 @@ def test_replaying_an_archived_package_is_refused(tmp_path, config):
                 return self.raw  # "measured": actually the old package
             return real.run_protocol(protocol)  # appraise honestly
 
-        canonical = real.canonical
-
     # a genuinely fresh raw package, measured once by the real CVM
     lp = ledger_protocol(proto)
     raw_pkg = real.run_protocol(lp.model_copy(update={"prebuilt_request": measurement_request(lp, prov=True)}))
@@ -223,7 +221,7 @@ def test_prov_runs_with_the_real_cvm(tmp_path, config):
     assert len(block) == 11 and all(c.passed for c in block) and len(v.components) == 6 + 11
     assert verify_prov(ledger, cfg, m) and not verify_prov(ledger, cfg, m).blessed
     rp = reproduce(client, ledger, cfg, m)
-    assert rp and all(rp.lines_equal.values()), rp.error  # this CVM reprints the archived inputs to the same digests
+    assert rp and rp.same_release, rp.error  # a run of the archived inputs on this CVM reports the same digests
     audit = appraise_bundle(client, proto, ledger, cfg, a.key_id, archive=archive)
     assert audit.error == "", audit.error
     assert audit and [g.source for g in audit.golden_provenance] == ["bundle", "bundle", "request"]

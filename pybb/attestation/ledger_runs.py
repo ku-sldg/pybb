@@ -37,8 +37,8 @@ half of every term is wrapped in `prov`, which the CVM elaborates into its
 own executor measurements and one binary digest per dispatched ASP, all
 under the run's signature; the appraisal run carries a block of its own
 beside `APPR`, never beneath it. pybb builds no branch, writes no claim
-files and pins nothing: it archives the four canonical inputs the CVM
-printed (`request`), reads the `prov:*` values back (`ProvView`), and lets
+files and pins nothing: it archives the four inputs it sent (`request`),
+reads the `prov:*` values back (`ProvView`), and lets
 the live appraisal judge them against the blessed or earlier reference
 bundle (`ledger_prov`).
 """
@@ -297,7 +297,7 @@ def appraisal_request(protocol: Any, raw_payload: list, prov: bool = False) -> d
     return _request(protocol, appraisal_term(prov), raw_payload)
 
 
-# ── the request as the CVM parsed it (plan U.1, prov design §8a) ─────────────
+# ── the request as sent (plan U.1, prov design §8a) ──────────────────────────
 
 
 def blob_root(config: LedgerConfig) -> Path:
@@ -312,34 +312,16 @@ def _blob_copy(root: Path, data: bytes, ext: str = ".json") -> Path:
     return blob
 
 
-CanonicalInputs = Dict[str, Tuple[str, str]]  # which -> (canonical line, base64 sha256)
-
-
-def canonical_inputs(client: Any, manifest: dict, request: dict) -> CanonicalInputs:
-    """`cvm --canonical` through the client: the four inputs as the CVM
-    parsed them, each with the digest its `prov:input` slot carries. Fails
-    closed when the client cannot print them: pybb never substitutes its own
-    printing or its own hash (plan Q.1)."""
-    fn = getattr(client, "canonical", None)
-    if fn is None:
-        raise LedgerError(f"{type(client).__name__} cannot print the CVM's canonical inputs")
-    out = fn(manifest, request)
-    missing = [w for w in ("manifest", "session", "term", "evidence") if w not in out]
-    if missing:
-        raise LedgerError(f"canonical inputs missing {missing}")
-    return out
-
-
-def request_files(client: Any, request: dict, manifest: dict, config: LedgerConfig) -> RequestFiles:
-    """Archive the four canonical inputs as content-addressed `json` blobs:
-    exactly the bytes the CVM digested, so sha256(blob) is the run's
-    `prov:input` slot and the blob is its own name (prov design §8a)."""
+def request_files(request: dict, manifest: dict, config: LedgerConfig) -> RequestFiles:
+    """Archive the four inputs as sent, content-addressed `json` blobs; a run
+    of them reproduces the package's `input:*` slots (prov design §8a)."""
     root = blob_root(config)
     stores = remote_stores(config)
-    canon = canonical_inputs(client, manifest, request)
+    parts = {"manifest": manifest, "session": request["ATTESTATION_SESSION"],
+             "term": request["TERM"], "evidence": request["EVIDENCE"]}
 
     def one(which: str) -> BlobRef:
-        data = canon[which][0].encode("utf-8")
+        data = canonical_json(parts[which])
         return blob_ref(str(_blob_copy(root, data)), data, encoding="json", remote_stores=stores)
 
     return RequestFiles(manifest=one("manifest"), session=one("session"), term=one("term"), evidence=one("evidence"))
@@ -594,16 +576,15 @@ def build_bundle_record(role: str, lp: Any, payload: list, desc: PackageDescript
                         provision: Optional[ProvisionInfo] = None,
                         exception_reason: Optional[str] = None,
                         shape: Optional[str] = None,
-                        request: Optional[dict] = None,
-                        client: Any = None) -> BundleRecord:
+                        request: Optional[dict] = None) -> BundleRecord:
     """The one bundle builder (plan K.1): the package as `describe_package`
     read it, the inputs it ran under, where its bytes are, and the
     role-gated members the caller supplies. The role is asserted against
     the package: an appraisal package carries a `hashevidence` binding and
     an appraiser nonce, the others do not.
 
-    `request` — the request the CVM ran — is archived as the four canonical
-    input blobs the CVM prints for it through `client` (plan U.1)."""
+    `request` — the request the CVM ran — is archived as four input blobs
+    (plan U.1)."""
     hs = desc.span_for("hashevidence")
     if role == "appraisal":
         if hs is None:
@@ -619,7 +600,7 @@ def build_bundle_record(role: str, lp: Any, payload: list, desc: PackageDescript
     nonce: Optional[NonceInfo] = None
     if desc.nonce is not None and desc.nonce_b64 is not None:
         nonce = NonceInfo(asp=desc.nonce.asp, b64=desc.nonce_b64)
-    files = request_files(client, request, lp.manifest, config) if request is not None else None
+    files = request_files(request, lp.manifest, config) if request is not None else None
     return BundleRecord(
         bid=desc.bid, role=role, protocol_id=protocol_id or lp.protocol_id,
         response_sha256=desc.response_sha256, blob=blob, rawev_count=desc.rawev_count,
@@ -764,14 +745,13 @@ def _attest_combined(client: Any, protocol: Any, ledger: Ledger, config: LedgerC
         stores = remote_stores(config)
         p_blob = blob_ref(out.evidence_ref, remote_stores=stores)
         measurement = build_bundle_record("measurement", lp, p_payload, raw_desc, p_blob, config,
-                                          exception_reason=exception_reason, shape="combined", request=req,
-                                          client=client)
+                                          exception_reason=exception_reason, shape="combined", request=req)
         comp_blob = blob_ref(out.components_ref, remote_stores=stores) if out.components_ref else None
         appraisal = build_bundle_record(
             "appraisal", lp, payload, appr_desc, blob_ref(out.appraisal_ref, remote_stores=stores),
             config, inputs=[InputRef(bid=raw_desc.bid)],
             verdict=verdict_from(components, interpreter_used(), comp_blob),
-            golden_provenance=[GoldenProvenance(source="protocol")], shape="combined", request=req, client=client)
+            golden_provenance=[GoldenProvenance(source="protocol")], shape="combined", request=req)
         ledger.commit_bundles([measurement, appraisal])
         out.ledger_ref = key_for(appraisal)
     except DuplicateNonceError as e:
@@ -873,8 +853,7 @@ def measure(client: Any, protocol: Any, ledger: Ledger, config: LedgerConfig,
     try:
         rec = build_bundle_record("measurement", lp, step.payload, step.desc,
                                   blob_ref(out.evidence_ref, remote_stores=remote_stores(config)),
-                                  config, exception_reason=exception_reason, shape="measure", request=step.request,
-                                  client=client)
+                                  config, exception_reason=exception_reason, shape="measure", request=step.request)
         ledger.commit_bundles([rec])
         out.ledger_ref = key_for(rec)
     except DuplicateNonceError as e:
@@ -923,7 +902,7 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
     try:
         measurement = build_bundle_record(
             "measurement", lp, raw_payload, raw_desc, blob_ref(out.evidence_ref, remote_stores=stores),
-            config, exception_reason=exception_reason, shape="measure", request=req1, client=client)
+            config, exception_reason=exception_reason, shape="measure", request=req1)
     except (LedgerError, OSError) as e:
         out.error = f"measurement not recordable: {e}"
         return out
@@ -989,7 +968,7 @@ def _attest_split(client: Any, protocol: Any, ledger: Ledger, config: LedgerConf
             config, inputs=[InputRef(bid=raw_desc.bid)],
             verdict=verdict_from(components, interpreter_used(), comp_blob),
             golden_provenance=[GoldenProvenance(source="protocol"), *prov_prov],
-            shape="appraise", request=req2, client=client)
+            shape="appraise", request=req2)
         ledger.commit_bundles([measurement, appraisal])
         out.ledger_ref = key_for(appraisal)
     except DuplicateNonceError as e:
@@ -1254,7 +1233,7 @@ def _commit_appraisal(ledger: Ledger, ap: Any, target: BundleRecord, appr_payloa
                                   blob_ref(rep.appraisal_ref, remote_stores=stores), config,
                                   protocol_id=target.protocol_id, inputs=[InputRef(bid=target.key_id)],
                                   verdict=verdict, golden_provenance=rep.golden_provenance,
-                                  shape="appraise", request=request, client=client)
+                                  shape="appraise", request=request)
         if error:  # a pybb-side finding beside the CVM's verdict (plan U.4): the record says why it fails
             rec = rec.model_copy(update={"error": error})
         ledger.commit_bundles([rec])
