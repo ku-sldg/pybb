@@ -290,6 +290,16 @@ documented and awaiting a decision in plan section J.
   digests compare only within one installation while `self`, `version` and
   `asp:*` compare across them. An unwrapped run (policy `manual`) carries
   no provenance and readers infer nothing about it.
+- pybb hands the CVM the goldens for the `prov:*` slots before each
+  appraisal run, so a compromised pybb could inject a package's own values.
+  The CVM cannot tell; a reader can: the goldens used sit in the signed
+  appraisal package and the record names the reference, and
+  `ledger_prov.py verify` and the audit of an appraisal bundle compare them
+  (`goldens_check`). For a wrapped appraisal the run's own `input:evidence`
+  slot binds them under its signature; under policy `manual` only the
+  ledger's package hash does. Taking the values out of pybb's hands
+  altogether (the reference package as a second evidence input, compared
+  inside the CVM) is noted in cvm/docs/prov_design.md as future work.
 - Legacy bundles (provisioned before nonces) are recorded by content hash
   with `assurance: signed` until the protocol is re-provisioned.
 - Provisioning overwrites `golden/_bundles/<pid>/provision_bundle.json`. A

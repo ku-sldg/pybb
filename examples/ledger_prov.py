@@ -12,7 +12,10 @@ the CVM's digests of its own executable, its version, the four inputs it
 parsed and every ASP binary it ran. `show` prints them for one bundle.
 `bless` names a measurement bundle as the reference later runs of its
 protocol are judged against (by the CVM, inside the live appraisal).
-`verify` is the reader's comparison, slot by slot, with the reference.
+`verify` is the reader's comparison, slot by slot, with the reference; for
+an appraisal bundle it also checks that the goldens pybb handed the CVM were
+the reference's values (bound by the appraisal's own signature when that run
+was wrapped, by the ledger hash alone under policy `manual`).
 `reproduce` is the verifier's own check: it fetches the bundle's four
 archived input blobs, has THIS machine's CVM reprint them with their
 digests, and compares with the blobs and the package's `input:*` slots.
@@ -81,6 +84,21 @@ def describe(ledger, config, bid: str, client=None) -> None:
           f"{'equal' if v else 'DIFFER ' + ', '.join(v.differ) if v.differ else 'PROBLEMS'}")
     for p in v.problems:
         print(f"    - {p}")
+    print_goldens(v)
+
+
+def print_goldens(v) -> None:
+    """An appraisal's goldens: did pybb hand the CVM the reference's values?"""
+    g = v.goldens
+    if g is None:
+        return
+    state = "equal" if g else "DIFFER " + ", ".join(g.differ + g.unstated) if (g.differ or g.unstated) else "PROBLEMS"
+    print(f"  goldens used ({len(g.used)}): {state}; bound by {'the appraisal signature (wrapped run)' if g.binding == 'signed' else 'the ledger hash only (unwrapped run)'}")
+    for k in sorted(g.used):
+        tag = "equal" if g.equal.get(k) else "DIFFER" if k in g.equal else "unverified" if k in g.unverified else "UNSTATED"
+        print(f"    {k:22s} {tag:10s} {g.used[k]}")
+    for p in g.problems:
+        print(f"    - {p}")
 
 
 def cmd_show(args, ledger, config) -> int:
@@ -112,6 +130,7 @@ def cmd_verify(args, ledger, config) -> int:
         print(f"  {k:22s} {'equal' if v.equal[k] else 'DIFFER'}  {v.values.get(k, '')}")
     for p in v.problems:
         print(f"  - {p}")
+    print_goldens(v)
     return 0 if v else 1
 
 

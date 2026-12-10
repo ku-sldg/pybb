@@ -143,6 +143,21 @@ compares them with the blobs and the package's `input:*` slots.
 `examples/appraise_from_ledger.py` prints the view beside every bundle;
 `examples/ledger_prov.py show` prints it for one.
 
+**The goldens an appraisal used** (`ledger_prov.goldens_check`). pybb, not
+the CVM, puts the expectations into the `prov:*` events before an appraisal
+run, so a reader checks pybb: the `golden_b64` values in the stored
+appraisal package (read off its evidence type, where each `goldenbytes_appr`
+dual inherited them) must equal the slots of the reference the record's
+`golden_provenance` names, and its `request` goldens the digests the
+reader's CVM prints over the judged bundle's archived request. `verify_prov`
+reports it for appraisal bundles; the audit of an appraisal bundle performs
+it and, on a difference, fails and records why in the new bundle's `error`.
+How firmly the used goldens are fixed depends on the run: a wrapped
+appraisal's own `input:evidence` slot, under its signature, digests the
+evidence it was handed with the goldens in it (`binding: signed`); an
+unwrapped one (policy `manual`) leaves them fixed only by the package hash in
+the ledger record (`binding: ledger`).
+
 ## `judged_by/<bid>/<appraisal bid>`
 
 A pointer written in the same batch as every appraisal bundle, so "every

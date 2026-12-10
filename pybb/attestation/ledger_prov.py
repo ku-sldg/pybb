@@ -28,7 +28,7 @@ import copy
 import datetime as dt
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel
 
@@ -48,6 +48,7 @@ from .ledger import (
     prov_slot_name,
     prov_values,
     sha256_hex,
+    slot_layout,
     utc_now,
 )
 from .ledger_runs import (
@@ -387,6 +388,122 @@ def prov_goldens_for_stored(client: Any, ledger: Ledger, config: LedgerConfig, t
     return goldens, prov
 
 
+# ── the goldens an appraisal used (plan U.4, added 2026-12-09) ───────────────
+
+
+def goldens_used(evidence: list, session: dict) -> Dict[str, str]:
+    """The `golden_b64` each `prov:*` event of the judged package carried into
+    the appraisal run, by slot name: what the CVM compared against. Read off
+    the evidence the run received (`[RawEv, EvidenceT]` as pybb sent it) laid
+    out under its session, so events beneath a retained input package, an
+    earlier appraisal's goldens, are not this run's."""
+    used: Dict[str, str] = {}
+    if not isinstance(evidence, list) or len(evidence) < 2:
+        return used
+    for sp in slot_layout(evidence[1], session):
+        if sp.input or sp.companion or not is_prov_asp(sp.asp):
+            continue
+        g = (sp.args or {}).get("golden_b64")
+        if g is not None:
+            used.setdefault(prov_slot_name(sp.asp, sp.args), str(g))
+    return used
+
+
+class GoldenCheck(BaseModel):
+    """Whether the goldens an appraisal package used are the values of the
+    reference its record names. pybb injects those goldens before the run,
+    so this is the reader's check on pybb itself; a forged injection shows as
+    a slot whose golden differs from the signed reference package."""
+
+    bid: str  # the appraisal bundle
+    used: Dict[str, str] = {}
+    expected: Dict[str, str] = {}
+    equal: Dict[str, bool] = {}
+    differ: List[str] = []
+    unstated: List[str] = []  # goldens used for slots no golden_provenance entry accounts for
+    unverified: List[str] = []  # stated goldens this reader cannot derive (request digests need a CVM)
+    # `signed`: the appraisal run was wrapped, so its own input:evidence slot, under its signature, digests
+    # the evidence (goldens included) it was given; `ledger`: unwrapped (policy manual), the archived
+    # package's hash in the ledger record is the only thing fixing the goldens it used
+    binding: Literal["signed", "ledger"] = "ledger"
+    problems: List[str] = []
+
+    def __bool__(self) -> bool:
+        return not self.differ and not self.unstated and not self.problems
+
+
+def goldens_check(ledger: Ledger, config: LedgerConfig, bundle: BundleRecord, client: Any = None,
+                  evidence: Optional[list] = None, session: Optional[dict] = None) -> GoldenCheck:
+    """Compare the goldens appraisal `bundle` handed the CVM (in the evidence
+    it received: its archived `evidence` blob, or `evidence` under `session`)
+    with the values of the reference its `golden_provenance` names
+    (`blessing`/`bundle` refs), and its `request` goldens with the digests
+    `client`'s CVM prints over the judged bundle's archived request when a
+    client is given."""
+    import json
+
+    out = GoldenCheck(bid=bundle.key_id)
+    if bundle.role != "appraisal":
+        out.problems.append(f"{bundle.key_id[:16]}… is a {bundle.role} bundle, not an appraisal")
+        return out
+    try:
+        if evidence is None:
+            ev, sess = request_blob(bundle, "evidence", config), request_blob(bundle, "session", config)
+            if ev is None or sess is None:
+                out.problems.append("the evidence this appraisal received is not archived, goldens used are unknown")
+                return out
+            evidence, session = json.loads(ev), json.loads(sess)
+    except (LedgerError, ValueError) as e:
+        out.problems.append(f"archived request not readable: {e}")
+        return out
+    try:
+        out.used = goldens_used(evidence, session)
+    except EvidenceLayoutError as e:
+        out.problems.append(f"received evidence does not lay out: {e}")
+        return out
+    if prov_view_of(ledger, bundle, config) is not None:
+        out.binding = "signed"
+    for g in bundle.golden_provenance or []:
+        if g.source in ("blessing", "bundle") and g.ref and g.targets:
+            bid = g.ref.split("/", 1)[1]
+            if g.source == "blessing":
+                b = ledger.get_record(g.ref)
+                if not isinstance(b, BlessingRecord):
+                    out.problems.append(f"no blessing at {g.ref}")
+                    continue
+                bid = b.bundle_bid
+            view = prov_view_of(ledger, bid, config)
+            if view is None:
+                out.problems.append(f"reference {g.ref} carries no provenance or cannot be fetched here")
+                continue
+            for t in g.targets:
+                if t in view.values:
+                    out.expected[t] = view.values[t]
+                else:
+                    out.problems.append(f"reference {g.ref} has no slot {t} the record says it supplied")
+        elif g.source == "request" and g.targets:
+            if client is None or not bundle.inputs:
+                out.unverified.extend(g.targets)
+                continue
+            try:
+                digests = request_digests(client, ledger.get(bundle.inputs[0].bid), config)
+            except LedgerError as e:
+                out.problems.append(f"request digests not reproducible: {e}")
+                continue
+            out.expected.update({t: digests[t] for t in g.targets if t in digests})
+    for k, v in out.used.items():
+        if k in out.expected:
+            out.equal[k] = out.expected[k] == v
+        elif k not in out.unverified:
+            out.unstated.append(k)
+    out.differ = sorted(k for k, ok in out.equal.items() if not ok)
+    out.unstated.sort()
+    for k in out.expected:
+        if k not in out.used:
+            out.problems.append(f"the record says golden {k} was supplied but the evidence received carries none")
+    return out
+
+
 # ── what a reader derives (plan U.4) ─────────────────────────────────────────
 
 
@@ -404,9 +521,11 @@ class ProvVerification(BaseModel):
     equal: Dict[str, bool] = {}  # per slot name
     differ: List[str] = []
     problems: List[str] = []
+    goldens: Optional[GoldenCheck] = None  # appraisal bundles: were the goldens it used the reference's values?
 
     def __bool__(self) -> bool:
-        return self.prov and bool(self.reference) and not self.differ and not self.problems
+        return (self.prov and bool(self.reference) and not self.differ and not self.problems
+                and (self.goldens is None or bool(self.goldens)))
 
 
 def verify_prov(ledger: Ledger, config: LedgerConfig, bundle: BundleRecord, client: Any = None,
@@ -416,6 +535,8 @@ def verify_prov(ledger: Ledger, config: LedgerConfig, bundle: BundleRecord, clie
     reference's; an appraisal's with the digests `client`'s CVM prints over
     the bundle's archived request, when a client is given."""
     v = ProvVerification(bid=bundle.key_id)
+    if bundle.role == "appraisal":
+        v.goldens = goldens_check(ledger, config, bundle, client)
     view = prov_view_of(ledger, bundle, config)
     if view is None:
         v.problems.append("bundle carries no provenance (its term was not wrapped in prov), nothing is inferred")

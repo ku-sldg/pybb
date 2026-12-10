@@ -1085,6 +1085,9 @@ class LedgerAppraisal(BaseModel):
     signature_ok: Optional[bool] = None  # the sig_appr verdict (CVM)
     nonce_wellformed: Optional[bool] = None  # the nonce_appr verdict (CVM)
     binding_ok: Optional[bool] = None  # appraisal-of-appraisal: goldenbytes_appr over the binding (CVM)
+    goldens_ok: Optional[bool] = None  # appraisal-of-appraisal: the goldens it used equal its stated reference (pybb reads)
+    goldens_differ: List[str] = []
+    goldens_binding: str = ""  # `signed` (wrapped appraisal: its input:evidence slot covers them) or `ledger`
     passed: bool = False
     components: List[ComponentResult] = []
     assurance: str = ""
@@ -1097,7 +1100,7 @@ class LedgerAppraisal(BaseModel):
     def __bool__(self) -> bool:
         return (self.error == "" and self.ledger_verified and self.bytes_match and self.bid_ok
                 and self.passed and self.signature_ok is not False and self.nonce_wellformed is not False
-                and self.binding_ok is not False)
+                and self.binding_ok is not False and self.goldens_ok is not False)
 
 
 def _verdict_of(components: List[ComponentResult], appr_asp: str) -> Optional[bool]:
@@ -1243,7 +1246,7 @@ def appraise_bundle(client: Any, protocol: Any, ledger: Ledger, config: LedgerCo
 def _commit_appraisal(ledger: Ledger, ap: Any, target: BundleRecord, appr_payload: list,
                       appr_desc: PackageDescription, components: List[ComponentResult],
                       rep: LedgerAppraisal, config: LedgerConfig, interpreter: Interpreter,
-                      request: dict, client: Any = None) -> None:
+                      request: dict, client: Any = None, error: str = "") -> None:
     try:
         stores = remote_stores(config)
         verdict = verdict_from(components, interpreter)
@@ -1252,6 +1255,8 @@ def _commit_appraisal(ledger: Ledger, ap: Any, target: BundleRecord, appr_payloa
                                   protocol_id=target.protocol_id, inputs=[InputRef(bid=target.key_id)],
                                   verdict=verdict, golden_provenance=rep.golden_provenance,
                                   shape="appraise", request=request, client=client)
+        if error:  # a pybb-side finding beside the CVM's verdict (plan U.4): the record says why it fails
+            rec = rec.model_copy(update={"error": error})
         ledger.commit_bundles([rec])
         rep.ledger_ref = key_for(rec)
     except (LedgerError, OSError) as e:
@@ -1369,7 +1374,7 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
     to the bundle it judged (`goldenbytes_appr` against that bundle's
     `rawev_sha256`) — with the same signed B.6 term, so the result is itself
     a signed, nonce-bound appraisal bundle with `inputs=[the appraisal]`."""
-    from .ledger_prov import inject_prov_goldens, prov_goldens_for_stored
+    from .ledger_prov import goldens_check, inject_prov_goldens, prov_goldens_for_stored
 
     try:
         d = describe_package(appr_payload, lp.session, nonce_targid=APPRAISER_NONCE_TARGID)
@@ -1380,6 +1385,11 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
     if not rep.bid_ok:
         rep.error = "appraisal package does not reproduce the recorded bundle id / rawev hash"
         return rep
+    # were the goldens this appraisal compared against the values of the reference it names? (plan U.4)
+    gc = goldens_check(ledger, config, target, client)
+    rep.goldens_ok, rep.goldens_differ, rep.goldens_binding = bool(gc), gc.differ, gc.binding
+    goldens_error = "" if gc else ("goldens used differ from the stated reference: "
+                                   + ", ".join(gc.differ + gc.unstated + gc.problems))
     if not target.inputs:
         rep.error = "appraisal bundle names no input to check its binding against"
         return rep
@@ -1435,10 +1445,11 @@ def _appraise_appraisal_bundle(client: Any, lp: Any, protocol: Any, ledger: Ledg
     rep.signature_ok = _verdict_of(components, "sig_appr")
     rep.nonce_wellformed = _verdict_of(components, "nonce_appr")
     rep.binding_ok = _verdict_of([c for c in components if c.target_asp == "hashevidence"], "goldenbytes_appr")
-    rep.passed = overall_verdict(components)
+    rep.passed = overall_verdict(components) and rep.goldens_ok is not False
     rep.golden_provenance = [GoldenProvenance(source="bundle", ref=f"bundle/{judged.key_id}", asp="hashevidence"),
                              *prov_prov]
-    _commit_appraisal(ledger, ap, target, audit_payload, ad, components, rep, config, "legacy-walker", req, client)
+    _commit_appraisal(ledger, ap, target, audit_payload, ad, components, rep, config, "legacy-walker", req, client,
+                      error=goldens_error)
     return rep
 
 

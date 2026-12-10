@@ -3255,6 +3255,19 @@ event's args by key; `goldenbytes_appr` judges, as today.
 
 ### U.4 Readers and commands
 
+- Added 2026-12-09, after review of the trust placed in golden injection:
+  `goldens_check` — the goldens in a stored appraisal package (read off its
+  `prov:*` events, which the `goldenbytes_appr` duals inherit) must equal the
+  reference its `golden_provenance` names; `request` goldens are reproduced
+  with `cvm --canonical` over the judged bundle's archived request. Reported
+  by `verify_prov`, enforced by the audit of an appraisal bundle (fails,
+  `error` on the record). Binding: `signed` when the appraisal run was
+  wrapped (its `input:evidence` slot digests the evidence it received,
+  goldens included), `ledger` under policy `manual` (package hash only).
+  The structural fix — the reference package as a second evidence input,
+  compared inside the CVM, so pybb only picks which reference — is deferred
+  (cvm/docs/prov_design.md).
+
 - `ProvView(bundle)`: the `prov:*` values of a package by key, from the
   archived `PAYLOAD` and its type; works on any package, measurement or
   appraisal.

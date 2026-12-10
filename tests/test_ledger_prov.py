@@ -22,7 +22,10 @@ from pybb.attestation.ledger import (
 )
 from pybb.attestation.ledger_prov import (
     bless,
+    goldens_check,
+    goldens_used,
     inject_prov_goldens,
+    request_blob,
     latest_blessing,
     prov_view_of,
     prov_wrap,
@@ -222,10 +225,54 @@ def test_prov_runs_reference_blessing_audits_and_readers(tmp_path):
     # 5. the audit of the appraisal: stack from the blessing, inputs from the bundle's own request
     audit = appraise_bundle(client, proto, ledger, cfg, a.bid, archive=archive)
     assert audit.error == "" and audit and audit.binding_ok, audit.error
+    # the goldens the live appraisal used were the reference's values; the appraisal run was wrapped,
+    # so its own input:evidence slot (signed) covers the evidence it was given, goldens included
+    assert audit.goldens_ok is True and audit.goldens_differ == [] and audit.goldens_binding == "signed"
+    assert ledger.get(audit.appraisal_bid).error == ""
     assert [g.source for g in audit.golden_provenance] == ["bundle", "blessing", "request"]
     assert audit.golden_provenance[2].targets == sorted(f"input:{w}" for w in PROV_INPUTS)
     assert audit.golden_provenance[1].targets == ["asp:generate_nonce", "self", "version"]  # hashfile never ran there
     assert len(ledger.appraisals_of(m.bid)) == 2 and len(ledger.appraisals_of(a.bid)) == 1
+
+    # 5b. the reader's check on pybb itself: the goldens in the evidence the appraisal received vs the
+    # reference its record names (the slot layout keeps an earlier appraisal's nested goldens out)
+    gc = goldens_check(ledger, cfg, a, client)
+    assert gc and gc.binding == "signed" and set(gc.used) == set(gc.expected) == set(mv.values) and not gc.unverified
+    sess = json.loads(request_blob(a, "session", cfg))
+    received = json.loads(request_blob(a, "evidence", cfg))
+    assert goldens_used(received, sess) == gc.used
+    # a forged injection: one golden handed to the CVM was not the reference's value
+    forged = json.loads(json.dumps(received))
+    def forge(n):
+        if isinstance(n, dict):
+            b = n.get("EvidenceT_BODY")
+            if n.get("EvidenceT_CONSTRUCTOR") == "asp_evt" and b[1]["ASP_ID"] == "prov:asp" \
+                    and b[1]["ASP_ARGS"].get("asp") == "hashfile" and "golden_b64" in b[1]["ASP_ARGS"]:
+                b[1]["ASP_ARGS"]["golden_b64"] = MISSING_GOLDEN_B64
+            for c in (b if isinstance(b, list) else [b]):
+                forge(c)
+    forge(forged[1])
+    bad_gc = goldens_check(ledger, cfg, a, client, evidence=forged, session=sess)
+    assert not bad_gc and bad_gc.differ == ["asp:hashfile"] and bad_gc.equal["self"] is True
+    # verify_prov on an appraisal bundle carries the check (its own input slots need a real CVM, not this canned one)
+    vv = verify_prov(ledger, cfg, a, client)
+    assert vv.goldens and vv.goldens.binding == "signed" and vv.differ == sorted(f"input:{w}" for w in PROV_INPUTS)
+    # the audit of an appraisal whose archived evidence shows a forged golden fails and says why on its record
+    from pybb.attestation.ledger import BlobRef, Location, sha256_hex
+    forged_bytes = json.dumps(forged).encode()
+    forged_path = Path(cfg.state_dir) / cfg.blob_dir / f"{sha256_hex(forged_bytes)}.json"
+    forged_path.write_bytes(forged_bytes)
+    forged_ref = BlobRef(blob_sha256=sha256_hex(forged_bytes), blob_bytes=len(forged_bytes), encoding="json",
+                         locations=[Location(store="local", path=str(forged_path))])
+    forged_rec = a.model_copy(update={"request": a.request.model_copy(update={"evidence": forged_ref})})
+    forged_ledger = FileLedger(tmp_path / "forged.jsonl")
+    for rec in (ledger.get(ref_bid), m, forged_rec):
+        forged_ledger.commit_bundles([rec])
+    forged_ledger.commit_blessing(ledger.get_record(f"blessing/{ref_bid}"))
+    bad_audit = appraise_bundle(ProvClient(), proto, forged_ledger, cfg, a.bid, archive=archive)
+    assert bad_audit.error == "" and not bad_audit and bad_audit.goldens_ok is False, bad_audit.error
+    assert bad_audit.goldens_differ == ["asp:hashfile"] and not bad_audit.passed
+    assert "goldens used differ" in forged_ledger.get(bad_audit.appraisal_bid).error
 
     # 6. fail closed: a package whose writer has no earlier reference cannot be judged, unless --against
     other = FileLedger(tmp_path / "other.jsonl")
@@ -234,6 +281,21 @@ def test_prov_runs_reference_blessing_audits_and_readers(tmp_path):
     bad = appraise_bundle(client2, proto, other, cfg, m.bid)
     assert not bad and "no provenance reference" in bad.error and len(other) == 1
     assert "no provenance reference" in verify_prov(other, cfg, m).problems[0]
+
+
+def test_goldens_used_are_read_off_the_evidence_an_appraisal_received():
+    """The goldens pybb injects into the judged package's evidence type are
+    what the run compared against; a plain appraisal's evidence carries none,
+    and an appraisal package judged in turn keeps its nested goldens out."""
+    from test_ledger_runs import APPR
+    lp = ledger_protocol(ProtocolDir.load(str(L1A)))
+    ref = prov_values(REFERENCE["PAYLOAD"], lp.session)
+    received = [MEASUREMENT["PAYLOAD"][0], inject_prov_goldens(MEASUREMENT["PAYLOAD"][1], ref.values)]
+    assert goldens_used(received, lp.session) == ref.values
+    assert goldens_used([APPR["PAYLOAD"][0], APPR["PAYLOAD"][1]], lp.session) == {}
+    own = {"self": "s", "version": "v", "asp:generate_nonce": "n", **{f"input:{w}": w for w in PROV_INPUTS}}
+    audited = [APPRAISAL["PAYLOAD"][0], inject_prov_goldens(APPRAISAL["PAYLOAD"][1], own)]
+    assert goldens_used(audited, lp.session) == own  # not the nested asp:hashfile of the measurement it judged
 
 
 def test_measure_only_establishes_the_reference_first(tmp_path):
