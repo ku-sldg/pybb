@@ -12,10 +12,11 @@ the current CVM JSON schema:
   appears in authored term files purely to reference asp_args entries and is
   stripped by normalize_term before execution
 - session ASP_Types entries use the {"FWD": {...}, "ATTRS": [...]} shape
+- prov TERM_BODY is the wrapped term itself (one-argument constructors are not lists)
 
-The dict-level term utilities (inject_asp_args, normalize_term,
-rewrite_filepaths) operate on plain parsed JSON, since protocol assembly is
-defined over authored files whose shape may drift ahead of the typed models.
+The dict-level term utilities (inject_asp_args, normalize_term) operate on
+plain parsed JSON, since protocol assembly is defined over authored files
+whose shape may drift ahead of the typed models.
 inject_asp_args and normalize_term are adapted from cvm-mcp's
 protocol_loader.py, the reference integration for this CVM build.
 """
@@ -103,8 +104,14 @@ class Term_bpar(BaseModel):
     TERM_BODY: Tuple[SplitStr, "Term", "Term"]
 
 
+class Term_prov(BaseModel):
+    """Run with provenance; the CVM elaborates it away at intake (cvm/docs/prov_design.md)."""
+    TERM_CONSTRUCTOR: Literal["prov"] = "prov"
+    TERM_BODY: "Term"
+
+
 Term = Annotated[
-    Union[Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar],
+    Union[Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar, Term_prov],
     Field(discriminator="TERM_CONSTRUCTOR"),
 ]
 
@@ -203,7 +210,7 @@ class Manifest(BaseModel):
 
 
 for _m in (
-    Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar,
+    Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar, Term_prov,
     EvidenceT_asp_evt, EvidenceT_left_evt, EvidenceT_right_evt,
     EvidenceT_split_evt, ProtocolRunRequest,
 ):
@@ -211,6 +218,19 @@ for _m in (
 
 
 # ── Dict-level term utilities ─────────────────────────────────────────────────
+
+def with_asp_targids(targets: dict) -> dict:
+    """Stamp each target's args with its own id under the dedicated key
+    "asp_targid", making evidence self-describing: the id rides in
+    ASP_ARGS through terms, CVM evidence trees, provisioning bundles, and
+    appraisal summaries, so target attribution is a field read rather
+    than arg-matching. Every target-creation site applies this
+    (derivation-time injection — the committed artifact IS the wire
+    truth); ProtocolDir.load rejects drift between the key and the dict
+    key."""
+    return {targ: {**args, "asp_targid": targ}
+            for targ, args in targets.items()}
+
 
 def iter_aspc_bodies(term: dict):
     """Yield every ASPC ASP_BODY dict in the term, in DFS order."""
@@ -224,6 +244,8 @@ def iter_aspc_bodies(term: dict):
     if isinstance(body, list):
         for child in body:
             yield from iter_aspc_bodies(child)
+    elif isinstance(body, dict) and "TERM_CONSTRUCTOR" in body:  # prov
+        yield from iter_aspc_bodies(body)
 
 
 def inject_asp_args(term: dict, asp_args_map: dict) -> dict:
@@ -270,22 +292,3 @@ def normalize_term(term: dict) -> dict:
             if key not in _ASPC_BODY_KEYS:
                 del asp_body[key]
     return term
-
-
-def rewrite_filepaths(obj, path_map: Dict[str, str]):
-    """
-    Return a deep copy of obj (any JSON value) with every string value that
-    starts with a path_map key rewritten to the corresponding new prefix.
-    Used to re-root a protocol onto a copied target tree without touching
-    the provisioned original.
-    """
-    if isinstance(obj, str):
-        for old, new in path_map.items():
-            if obj == old or obj.startswith(old.rstrip("/") + "/"):
-                return new.rstrip("/") + obj[len(old.rstrip("/")):]
-        return obj
-    if isinstance(obj, list):
-        return [rewrite_filepaths(v, path_map) for v in obj]
-    if isinstance(obj, dict):
-        return {k: rewrite_filepaths(v, path_map) for k, v in obj.items()}
-    return obj

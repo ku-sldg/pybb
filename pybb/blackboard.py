@@ -25,18 +25,27 @@ class BlackboardEntry(BaseModel):
         return self.good_standing
 
 class Blackboard(BaseModel):
-    entries: dict[str, BlackboardEntry] = {} # key: id of entry, value: entry itself
+    entries: dict[str, BlackboardEntry] = {} # certify segment: trust questions under active judgment
+    provision: dict[str, BlackboardEntry] = {} # provisioning requests, written by external events; evaluated before certify, no KS chains
     history: list[tuple[str, BlackboardEntry]] = []
     escalate: dict[str, BlackboardEntry] = {} # escalate segment of blackboard
+    restart_requests: dict[str, str] = {} # entry key -> reason. processed by the controller at the top of each cycle
+    restarts: dict[str, int] = {} # entry key -> completed restart count. OUTSIDE the entry: resets must not erase budget accounting
 
-    def set_entry(self, key: str, entry: BlackboardEntry) -> None:
-        """reassign the certify slot and add snapshot to history. skip pre eval (result=None) intermediate states"""
-        self.entries[key] = entry
+    def _segment(self, partition: str) -> dict[str, BlackboardEntry]:
+        segments = {"certify": self.entries, "provision": self.provision, "escalate": self.escalate}
+        if partition not in segments:
+            raise ValueError(f"unknown partition '{partition}'")
+        return segments[partition]
+
+    def set_entry(self, key: str, entry: BlackboardEntry, partition: str = "certify") -> None:
+        """reassign the segment slot and add snapshot to history. skip pre eval (result=None) intermediate states"""
+        self._segment(partition)[key] = entry
         if entry.result is not None:
             self.history.append((key, entry.model_copy(deep=True)))
 
-    def write_entry(self, key: str, predicate: Optional[str] = None, measurement: Any = None, result: Any = None, partition: str = "certify", conditions: Optional[dict[str, str]] = None) -> BlackboardEntry: # partition should be specified as "certify" or escalate
-        existing = self.entries.get(key) if partition == "certify" else self.escalate.get(key)
+    def write_entry(self, key: str, predicate: Optional[str] = None, measurement: Any = None, result: Any = None, partition: str = "certify", conditions: Optional[dict[str, str]] = None) -> BlackboardEntry: # partition: "certify", "provision", or "escalate"
+        existing = self._segment(partition).get(key)
         entry = BlackboardEntry(
             predicate=predicate,
             conditions=conditions if conditions is not None else (existing.conditions if existing else None),
@@ -44,10 +53,10 @@ class Blackboard(BaseModel):
             result=result,
             original_measurement=existing.original_measurement if existing else (dict(measurement) if isinstance(measurement, dict) else measurement), # copy dicts so component writes never alias the original
             ks_history=dict(existing.ks_history) if existing else {}) # copy so versions don't share the dict
-        if partition == "certify":
-            self.set_entry(key, entry)
-        elif partition == "escalate":
+        if partition == "escalate":
             self.escalate[key] = entry
+        else:
+            self.set_entry(key, entry, partition=partition)
         return entry
 
     def write_component(self, key: str, component: str, value: Any) -> BlackboardEntry:
@@ -68,6 +77,9 @@ class Blackboard(BaseModel):
     def get_all_entries(self) -> dict:
         return self.entries
 
+    def get_provision(self) -> dict:
+        return self.provision
+
     def get_history(self) -> list:
         return self.history
 
@@ -80,6 +92,33 @@ class Blackboard(BaseModel):
             new_hist = dict(entry.ks_history)
             new_hist[ks_name] = new_hist.get(ks_name, 0) + 1 # initializes ks entry to 0 if doesn't exist, adds 1
             self.set_entry(key, entry.model_copy(update={"ks_history": new_hist}))
+
+    def request_restart(self, key: str, reason: str = "") -> None:
+        """Ask the controller to open a fresh episode for `key` (processed at the
+        top of the next cycle). Restarts are PULL-ONLY: nothing observes file or
+        state changes — re-attestation happens only when someone asks. Callable
+        by any knowledge source for ANY key (a repair to one entry's subject may
+        stale a sibling entry's verdict)."""
+        self.restart_requests[key] = reason
+
+    def reset_entry(self, key: str) -> Optional[BlackboardEntry]:
+        """Fresh-episode entry version: measurement re-seeded from
+        original_measurement (the episode seed, preserved across tier rewrites),
+        standing and result cleared, ks_history RESET (each episode gets a fresh
+        KS budget; restart accounting lives in `restarts`, not the entry)."""
+        entry = self.entries.get(key)
+        if entry is None:
+            return None
+        fresh = entry.model_copy(update={
+            "measurement": dict(entry.original_measurement)
+            if isinstance(entry.original_measurement, dict)
+            else entry.original_measurement,
+            "result": None,
+            "good_standing": False,
+            "ks_history": {},
+        })
+        self.entries[key] = fresh # result=None: pre-eval state, not a history event
+        return fresh
 
     def restore_original(self, key: str) -> None:
         entry = self.entries.get(key)

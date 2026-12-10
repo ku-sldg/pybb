@@ -1,0 +1,90 @@
+{
+  "hashfile": {
+    "tool_cargo_cargo_targ": {
+      "filepath": "/Users/adampetz/Claude_workspace/bin/cargo",
+      "env_var": "",
+      "measure_in_place": true,
+      "metadata": "tool::cargo",
+      "asp_targid": "tool_cargo_cargo_targ",
+      "golden_b64": "LfEZgXLREb3YJW0bNtAUGnFyIE0GLJSjheYjXkbR6jI=",
+      "golden_ts": "2026-12-03 14:43:20"
+    },
+    "tool_cargo_cargo_2_targ": {
+      "filepath": "/Users/adampetz/.cargo/bin/cargo",
+      "env_var": "",
+      "measure_in_place": true,
+      "metadata": "tool::cargo",
+      "asp_targid": "tool_cargo_cargo_2_targ",
+      "golden_b64": "rrQQV3jKG9PGsOdXaPWBxlZjPNUTaPphKJtqcWlqx+E=",
+      "golden_ts": "2026-12-03 14:43:20"
+    },
+    "tool_cargo_cargo_3_targ": {
+      "filepath": "/Users/adampetz/.rustup/toolchains/stable-aarch64-apple-darwin/bin/cargo",
+      "env_var": "",
+      "measure_in_place": true,
+      "metadata": "tool::cargo",
+      "asp_targid": "tool_cargo_cargo_3_targ",
+      "golden_b64": "DahZ4RMOAKgdrIT6Hoaj292Wjd/M72J6jTclX8uznng=",
+      "golden_ts": "2026-12-03 14:43:20"
+    },
+    "tool_cargo_rustc_targ": {
+      "filepath": "/Users/adampetz/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc",
+      "env_var": "",
+      "measure_in_place": true,
+      "metadata": "tool::cargo",
+      "asp_targid": "tool_cargo_rustc_targ",
+      "golden_b64": "6+byKb4ypcLGUaaG1R7D/cRKWJxDYf69K/xXMBbedpM=",
+      "golden_ts": "2026-12-03 14:43:20"
+    },
+    "temp_control_rocq_spec_rs_targ": {
+      "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/src/spec.rs",
+      "env_var": "",
+      "metadata": "tests-file::src/spec.rs",
+      "asp_targid": "temp_control_rocq_spec_rs_targ",
+      "golden_b64": "f5ued32od/Z08t6I7krOrQVKL48qrdxsqSA4HMUfNYs=",
+      "golden_ts": "2026-12-03 15:11:13"
+    },
+    "temp_control_rocq_harness_cargo_toml_targ": {
+      "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/Cargo.toml",
+      "env_var": "",
+      "metadata": "harness::Cargo.toml",
+      "asp_targid": "temp_control_rocq_harness_cargo_toml_targ",
+      "golden_b64": "RvKhGaGlgtWC6zZ2qtjRGVQaKLfr4SFTyH+6ZwrI1ew=",
+      "golden_ts": "2026-12-03 14:43:20"
+    },
+    "temp_control_rocq_harness_build_rs_targ": {
+      "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/build.rs",
+      "env_var": "",
+      "metadata": "harness::build.rs",
+      "asp_targid": "temp_control_rocq_harness_build_rs_targ",
+      "golden_b64": "goBHufsyZ84WZjTCho+cOZanwl0CvqAYuH/D8Ys/buw=",
+      "golden_ts": "2026-12-03 14:43:20"
+    },
+    "temp_control_rocq_harness_src_lib_rs_targ": {
+      "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/src/lib.rs",
+      "env_var": "",
+      "metadata": "harness::src/lib.rs",
+      "asp_targid": "temp_control_rocq_harness_src_lib_rs_targ",
+      "golden_b64": "sbwmMHIy0EbkZv8LI6GyApRndCHW2LEE2sHXRUws8uY=",
+      "golden_ts": "2026-12-03 14:43:20"
+    }
+  },
+  "run_command_cargo": {
+    "temp_control_rocq_cargo_tests_targ": {
+      "exe_args": [
+        "test",
+        "--offline",
+        "--lib"
+      ],
+      "cwd": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests",
+      "tests": [
+        "test_fanOn_when_hot_prop",
+        "test_fanOff_when_cold_prop",
+        "test_fanHold_in_band_prop",
+        "test_fanOn_only_if_hot_or_held_prop",
+        "test_Spec"
+      ],
+      "asp_targid": "temp_control_rocq_cargo_tests_targ"
+    }
+  }
+}

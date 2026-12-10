@@ -1,0 +1,16 @@
+# The attested test HARNESS for targets/temp-control-rocq (pybb `tests`
+# class). Fixed files — Cargo.toml, build.rs, src/lib.rs — are hashed as
+# harness anchors; src/spec.rs is RENDERED from the blessed Props.v by
+# pybb.attestation.rocq_tests and byte-anchored to its golden; the
+# implementation is transliterated from the LIVE Impl.v by build.rs at
+# test time. No dependencies: `cargo test --offline --lib` is the measurement.
+[package]
+name = "temp_control_rocq_tests"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+
+[lib]
+path = "src/lib.rs"

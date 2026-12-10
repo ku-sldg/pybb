@@ -1,0 +1,4 @@
+{
+  "name": "Rust Tests over the Blessed Spec (tests class)",
+  "description": "Hashes the rendered spec module (src/spec.rs, a deterministic rendering of the blessed Props.v, byte-anchored to its golden) and the fixed harness files, then runs `cargo test --offline --lib`: the harness's build.rs transliterates the LIVE Impl.v, and one exhaustive grid test per blessed goal (plus the Spec conjunction) judges it against the BLESSED statements. The appraiser requires every named test to pass and the count to match; a refusal names the goal. The cargo toolchain is hashed in the same term, before the run (measure-then-use)."
+}

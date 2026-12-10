@@ -18,3 +18,15 @@ build/
 
 # Generated artifacts
 history.txt
+/evidence/
+
+# Secrets (OPENAI_API_KEY for the AutoVerus rung is read from the env)
+.env
+.env.*
+secrets*
+.demo.lock/
+.dep_freshness.json
+
+# Video recordings (multi-GB .mov/.mp4; only docs/ and recordings/takes.md are tracked)
+recordings/**
+!recordings/takes.md

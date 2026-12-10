@@ -1,0 +1,199 @@
+{
+  "TERM_CONSTRUCTOR": "lseq",
+  "TERM_BODY": [
+    {
+      "TERM_CONSTRUCTOR": "lseq",
+      "TERM_BODY": [
+        {
+          "TERM_CONSTRUCTOR": "lseq",
+          "TERM_BODY": [
+            {
+              "TERM_CONSTRUCTOR": "bseq",
+              "TERM_BODY": [
+                "both_paths",
+                {
+                  "TERM_CONSTRUCTOR": "bseq",
+                  "TERM_BODY": [
+                    "both_paths",
+                    {
+                      "TERM_CONSTRUCTOR": "bseq",
+                      "TERM_BODY": [
+                        "both_paths",
+                        {
+                          "TERM_CONSTRUCTOR": "asp",
+                          "TERM_BODY": {
+                            "ASP_CONSTRUCTOR": "ASPC",
+                            "ASP_BODY": {
+                              "ASP_ID": "hashfile",
+                              "ASP_TARG_ID": "tool_cargo_cargo_targ"
+                            }
+                          }
+                        },
+                        {
+                          "TERM_CONSTRUCTOR": "asp",
+                          "TERM_BODY": {
+                            "ASP_CONSTRUCTOR": "ASPC",
+                            "ASP_BODY": {
+                              "ASP_ID": "hashfile",
+                              "ASP_TARG_ID": "tool_cargo_cargo_2_targ"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "TERM_CONSTRUCTOR": "asp",
+                      "TERM_BODY": {
+                        "ASP_CONSTRUCTOR": "ASPC",
+                        "ASP_BODY": {
+                          "ASP_ID": "hashfile",
+                          "ASP_TARG_ID": "tool_cargo_cargo_3_targ"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "TERM_CONSTRUCTOR": "asp",
+                  "TERM_BODY": {
+                    "ASP_CONSTRUCTOR": "ASPC",
+                    "ASP_BODY": {
+                      "ASP_ID": "hashfile",
+                      "ASP_TARG_ID": "tool_cargo_rustc_targ"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "TERM_CONSTRUCTOR": "bseq",
+              "TERM_BODY": [
+                "both_paths",
+                {
+                  "TERM_CONSTRUCTOR": "bseq",
+                  "TERM_BODY": [
+                    "both_paths",
+                    {
+                      "TERM_CONSTRUCTOR": "bseq",
+                      "TERM_BODY": [
+                        "both_paths",
+                        {
+                          "TERM_CONSTRUCTOR": "bseq",
+                          "TERM_BODY": [
+                            "both_paths",
+                            {
+                              "TERM_CONSTRUCTOR": "asp",
+                              "TERM_BODY": {
+                                "ASP_CONSTRUCTOR": "ASPC",
+                                "ASP_BODY": {
+                                  "ASP_ID": "hashfile",
+                                  "ASP_TARG_ID": "temp_control_rocq_spec_rs_targ",
+                                  "ASP_ARGS": {
+                                    "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/src/spec.rs",
+                                    "env_var": "",
+                                    "metadata": "tests-file::src/spec.rs",
+                                    "asp_targid": "temp_control_rocq_spec_rs_targ"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "TERM_CONSTRUCTOR": "asp",
+                              "TERM_BODY": {
+                                "ASP_CONSTRUCTOR": "ASPC",
+                                "ASP_BODY": {
+                                  "ASP_ID": "hashfile",
+                                  "ASP_TARG_ID": "temp_control_rocq_harness_cargo_toml_targ",
+                                  "ASP_ARGS": {
+                                    "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/Cargo.toml",
+                                    "env_var": "",
+                                    "metadata": "harness::Cargo.toml",
+                                    "asp_targid": "temp_control_rocq_harness_cargo_toml_targ"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "TERM_CONSTRUCTOR": "asp",
+                          "TERM_BODY": {
+                            "ASP_CONSTRUCTOR": "ASPC",
+                            "ASP_BODY": {
+                              "ASP_ID": "hashfile",
+                              "ASP_TARG_ID": "temp_control_rocq_harness_build_rs_targ",
+                              "ASP_ARGS": {
+                                "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/build.rs",
+                                "env_var": "",
+                                "metadata": "harness::build.rs",
+                                "asp_targid": "temp_control_rocq_harness_build_rs_targ"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "TERM_CONSTRUCTOR": "asp",
+                      "TERM_BODY": {
+                        "ASP_CONSTRUCTOR": "ASPC",
+                        "ASP_BODY": {
+                          "ASP_ID": "hashfile",
+                          "ASP_TARG_ID": "temp_control_rocq_harness_src_lib_rs_targ",
+                          "ASP_ARGS": {
+                            "filepath": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests/src/lib.rs",
+                            "env_var": "",
+                            "metadata": "harness::src/lib.rs",
+                            "asp_targid": "temp_control_rocq_harness_src_lib_rs_targ"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "TERM_CONSTRUCTOR": "asp",
+                  "TERM_BODY": {
+                    "ASP_CONSTRUCTOR": "ASPC",
+                    "ASP_BODY": {
+                      "ASP_ID": "run_command_cargo",
+                      "ASP_TARG_ID": "temp_control_rocq_cargo_tests_targ",
+                      "ASP_ARGS": {
+                        "exe_args": [
+                          "test",
+                          "--offline",
+                          "--lib"
+                        ],
+                        "cwd": "/Users/adampetz/Claude_workspace/pybb/targets/temp-control-rocq-tests",
+                        "tests": [
+                          "test_fanOn_when_hot_prop",
+                          "test_fanOff_when_cold_prop",
+                          "test_fanHold_in_band_prop",
+                          "test_fanOn_only_if_hot_or_held_prop",
+                          "test_Spec"
+                        ],
+                        "asp_targid": "temp_control_rocq_cargo_tests_targ"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "TERM_CONSTRUCTOR": "asp",
+          "TERM_BODY": {
+            "ASP_CONSTRUCTOR": "SIG"
+          }
+        }
+      ]
+    },
+    {
+      "TERM_CONSTRUCTOR": "asp",
+      "TERM_BODY": {
+        "ASP_CONSTRUCTOR": "APPR"
+      }
+    }
+  ]
+}
