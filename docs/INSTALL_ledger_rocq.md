@@ -143,39 +143,34 @@ Two values go into every record you write:
 Nothing else identifies you. Two installations writing one ledger are told
 apart by these and by the signatures inside their packages.
 
-## 4. Record the context: stack and configurations
+## 4. Record the context: the provenance reference
 
-Before the first run, record what your runs will run on. Both commands
-run the CVM once over live files and commit unconditionally; pybb never
-does this on its own (plan section O).
-
-The CVM certifies itself: a `SELFCERT` request makes it digest its own
-executable, every ASP binary the manifest names, and the term, session and
-manifest it parsed, and sign the result. That package becomes a `cert`
-bundle, and `--bless` records your approval of it:
-
-```bash
-.venv/bin/python examples/ledger_cert.py certify temp_control_rocq_model temp_control_rocq_contracts temp_control_rocq_verification --bless --note "fresh install"
-```
-
-(`--all` does every protocol under `tests/fixtures/`.) List what you have:
+Every measurement pybb makes is wrapped in Copland `prov`: the CVM measures,
+under the run's signature, its own executable and version, the four inputs
+it parsed, and every ASP binary right before running it (plan section U).
+The live appraisal judges those slots against a **reference**: your blessing
+of an earlier measurement bundle of the same protocol, else the writer's
+latest earlier one. The first run of a protocol has neither, so the CVM
+measures once more first and records that as the reference. Run the
+scenario once (step 5), then list the measurement bundles that carry
+provenance and bless the one you trust per protocol:
 
 ```bash
-.venv/bin/python examples/ledger_cert.py list
+.venv/bin/python examples/ledger_prov.py list
 ```
 
-Every run is itself certified (`RUN_CERTIFIED`): the CVM wraps pybb's term
-in the same six-slot branch, and the live appraisal judges those slots
-against the blessed stack and the registered inputs. A run whose slots
-match no cert bundle registers one on its own, so nothing here needs
-repeating except `bless` after you rebuild asp-libs or the CVM (step 7).
-If you would rather certify fewer runs, set the policy
-(`LedgerConfig.certify`: `episode`, `manual` or `interval:<seconds>`).
+```bash
+.venv/bin/python examples/ledger_prov.py bless <bid> --note "fresh install"
+```
+
+Nothing here needs repeating except `bless` after you rebuild asp-libs or
+the CVM (step 7). If you would rather wrap fewer runs, set the policy
+(`LedgerConfig.prov`: `episode`, `manual` or `interval:<seconds>`).
 
 ## 5. Run the Rocq scenario under the ledger
 
 Readiness first. With a ledger it also checks that your installation has a
-stack bundle and a blessing:
+blessed provenance reference:
 
 ```bash
 .venv/bin/python examples/temp_control_rocq.py --ready --ledger immudb
@@ -214,12 +209,12 @@ through where the scene takes driver flags.
 
 ## 6. Read the ledger
 
-For the newest verification measurement, the six values the CVM certified
-and the cert bundles they equal — the stack (blessed or not) and the
-registered inputs:
+For the newest verification measurement, the provenance the CVM recorded
+— executable, version, inputs, every ASP binary — and how it compares with
+the reference (blessed or not):
 
 ```bash
-.venv/bin/python examples/ledger_cert.py show --latest temp_control_rocq_verification
+.venv/bin/python examples/ledger_prov.py show --latest temp_control_rocq_verification
 ```
 
 The bundle graph — the measurement, every appraisal recorded over it, the
@@ -247,22 +242,27 @@ immuclient login pybb && immuclient use pybb2 && immuclient scan --prefix bundle
 immuclient query "SELECT key, role, passed, created_at FROM attestation_records WHERE kind = 'bundle' ORDER BY created_at"
 ```
 
-## 7. Audit a cert bundle, bless a rebuilt stack
+## 7. Verify provenance, bless a rebuilt stack
 
-A cert bundle is judged inside the CVM against a blessing (the latest, or
-`--against blessing/<bid>`): every one of its slots, binary by binary. Take
-the bundle ids from `list`:
+A measurement's provenance is compared slot by slot with the reference (the
+blessing in force, or `--against blessing/<bid>`); `reproduce` has your own
+CVM reprint the bundle's archived inputs and checks the digests. Take the
+bundle ids from `list`:
 
 ```bash
-.venv/bin/python examples/ledger_cert.py audit <cert bid>
+.venv/bin/python examples/ledger_prov.py verify <bid>
 ```
 
-After a rebuild the sequence is: run once (the first certified run writes
-the new cert bundle C2 and its appraisal fails on `cvm:stack` against the
-old blessing — that failing verdict stays on the ledger), `audit C2` (shows
-which binaries changed), review, `bless C2`, run again (passes). Runs
-between the rebuild and the blessing carry the new stack digest and say
-so; nothing is inferred from order.
+```bash
+.venv/bin/python examples/ledger_prov.py reproduce <bid>
+```
+
+After a rebuild the sequence is: run once (its appraisal fails on the
+rebuilt binary's `asp:<id>` slot, or on `self`, against the old blessing —
+that failing verdict stays on the ledger), `verify` (names the slot),
+review, `bless` that measurement, run again (passes). Runs between the
+rebuild and the blessing carry the new digests and say so; nothing is
+inferred from order.
 
 ## 8. Optional: your own evidence repository
 
@@ -310,14 +310,14 @@ holds.
 
 ## Troubleshooting
 
-- **`readiness: FAIL` with "no cert bundle for this writer"** or **"no
-  blessing"**: step 4 was skipped, or you are writing with a different
-  `appraiser_id` (a different `~/.pybb`). Certify and bless.
-- **a run fails on `cvm:stack` only**: a binary changed since the blessed
-  cert bundle. `ledger_cert.py audit <new cert bid>` names it; bless the
-  new bundle if the change was yours.
-- **`show` says `not certified`**: the run was made under policy `manual`
-  (or before the feature); its context is inferred from writer and order.
+- **`readiness: FAIL` with "no blessed provenance reference"**: step 4
+  was skipped, or you are writing with a different `appraiser_id` (a
+  different `~/.pybb`). Run once and bless.
+- **a run fails on one `prov:asp` (or `prov:self`) slot only**: a binary
+  changed since the blessed measurement. `ledger_prov.py verify <bid>`
+  names it; bless the new measurement if the change was yours.
+- **`show` says `no provenance`**: the run was made under policy `manual`
+  (or before the feature); nothing is inferred about it.
 - **`duplicate nonce`**: the same package was submitted twice; nothing is
   recorded. A fresh run is a fresh nonce.
 - **`ledger commit failed`** with a connection error: the service is down

@@ -21,7 +21,7 @@ pytestmark = pytest.mark.ledger
 
 @pytest.fixture
 def ledger(immudb_server, tmp_path) -> ImmudbLedger:
-    cfg = LedgerConfig(host=immudb_server["host"], port=immudb_server["port"], db=immudb_server["db"], certify="manual",
+    cfg = LedgerConfig(host=immudb_server["host"], port=immudb_server["port"], db=immudb_server["db"], prov="manual",
                        user=immudb_server["user"], password=immudb_server["password"],
                        state_dir=str(tmp_path / "state"), appraiser_id="ap-immu", evidence_repo="")
     return ImmudbLedger(cfg)
@@ -97,7 +97,7 @@ def test_client_state_persists_and_advances(ledger, tmp_path):
 
 
 def test_bad_login_fails_closed(immudb_server, tmp_path):
-    cfg = LedgerConfig(host=immudb_server["host"], port=immudb_server["port"], db=immudb_server["db"], certify="manual",
+    cfg = LedgerConfig(host=immudb_server["host"], port=immudb_server["port"], db=immudb_server["db"], prov="manual",
                        user=immudb_server["user"], password="Wrong-pass1!", state_dir=str(tmp_path / "s"))
     with pytest.raises(LedgerError, match="login failed"):
         ImmudbLedger(cfg)

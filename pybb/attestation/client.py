@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
 
@@ -150,13 +150,23 @@ class CvmSubprocessClient(AttestationClient):
         request = protocol.build_request()
         return self._run_cvm(protocol.manifest, request)
 
+    def canonical(self, manifest: dict, request: dict) -> Dict[str, Tuple[str, str]]:
+        """`cvm --canonical`: the manifest, session, term and initial
+        evidence as the CVM parsed them, each as (canonical line, base64
+        sha256) — the bytes and value of the run's `prov:input` slots."""
+        out = self._run_cvm(manifest, request, extra=["--canonical"], parse=False).strip().splitlines()
+        if len(out) < 8:
+            raise CvmError(f"cvm --canonical printed {len(out)} lines, expected 8")
+        tail = out[-8:]
+        return {w: (tail[2 * i], tail[2 * i + 1]) for i, w in enumerate(("manifest", "session", "term", "evidence"))}
+
     def _write_temp(self, data: Any, suffix: str) -> str:
         fd, path = tempfile.mkstemp(suffix=suffix, prefix="pybb_cvm_")
         with os.fdopen(fd, "w") as f:
             json.dump(data, f)
         return path
 
-    def _run_cvm(self, manifest: dict, request: dict) -> dict:
+    def _run_cvm(self, manifest: dict, request: dict, extra: Optional[List[str]] = None, parse: bool = True) -> Any:
         manifest_path = self._write_temp(manifest, "_manifest.json")
         request_path = self._write_temp(request, "_request.json")
         try:
@@ -167,6 +177,7 @@ class CvmSubprocessClient(AttestationClient):
                 "--asp_bin", self.config.asp_bin,
                 "--log_level", self.config.log_level,
                 "--cvm_binary", self.config.cvm_binary,
+                *(extra or []),
             ]
             env = None
             if self.config.path_prepend:
@@ -188,6 +199,8 @@ class CvmSubprocessClient(AttestationClient):
                     f"CVM produced no output (exit {result.returncode}); "
                     f"stderr: {result.stderr.strip()}"
                 )
+            if not parse:
+                return stdout
             try:
                 return json.loads(stdout)
             except json.JSONDecodeError as e:

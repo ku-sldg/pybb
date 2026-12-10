@@ -60,7 +60,7 @@ def test_two_runs_land_in_the_ledger_with_distinct_nonces(tmp_path, config):
     assert v1.error == "", v1.error
     assert v1 and v1.bid and v1.ledger_ref.startswith("bundle/")
     assert {c.appr_asp for c in v1.components} == {"sig_appr", "nonce_appr", "goldenbytes_appr"}
-    assert all(c.passed for c in v1.components)
+    assert all(c.passed for c in v1.components) and len(v1.components) == 17  # 6 + 11 provenance slots
 
     # a second predicate instance = a fresh run with a fresh nonce
     predicate2 = make_attestation_predicate(client, {proto.protocol_id: proto},
@@ -68,9 +68,8 @@ def test_two_runs_land_in_the_ledger_with_distinct_nonces(tmp_path, config):
                                             ledger=ledger, ledger_config=config)
     v2 = predicate2({"protocol": proto.protocol_id})
     assert v2.error == "" and v2.bid != v1.bid
-    # four transactions: the two cert bundles the first run's certified measurement and appraisal
-    # registered (plan T.6), then one batch per run
-    assert len(ledger) == 4 and ledger.exists(f"bundle/{v1.bid}") and ledger.exists(f"bundle/{v2.bid}")
+    # three transactions: the reference the first prov run established (plan U.3), then one batch per run
+    assert len(ledger) == 3 and ledger.exists(f"bundle/{v1.bid}") and ledger.exists(f"bundle/{v2.bid}")
 
     # the archived raw package is re-describable and matches its record
     raw = json.loads(gzip.open(v1.evidence_ref).read())
@@ -93,10 +92,13 @@ def test_two_runs_land_in_the_ledger_with_distinct_nonces(tmp_path, config):
 def test_replaying_an_archived_package_is_refused(tmp_path, config):
     """A client that returns a previously archived raw package instead of
     measuring: the ledger already holds its nonce and refuses the run."""
+    from pybb.attestation.ledger_runs import archiver
+
     proto = ProtocolDir.load(str(L1A))
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     real = CvmSubprocessClient()
-    first = attest(real, proto, ledger, config)
+    archive = archiver(tmp_path / "evidence")  # the reference must be readable back (plan U.3)
+    first = attest(real, proto, ledger, config, archive=archive)
     assert first.passed, first.error
 
     class Replayer:
@@ -109,14 +111,16 @@ def test_replaying_an_archived_package_is_refused(tmp_path, config):
                 return self.raw  # "measured": actually the old package
             return real.run_protocol(protocol)  # appraise honestly
 
+        canonical = real.canonical
+
     # a genuinely fresh raw package, measured once by the real CVM
     lp = ledger_protocol(proto)
-    raw_pkg = real.run_protocol(lp.model_copy(update={"prebuilt_request": measurement_request(lp)}))
-    r = attest(Replayer(raw_pkg), proto, ledger, config)
+    raw_pkg = real.run_protocol(lp.model_copy(update={"prebuilt_request": measurement_request(lp, prov=True)}))
+    r = attest(Replayer(raw_pkg), proto, ledger, config, archive=archive)
     assert r.passed and r.bid != first.bid  # a genuinely new package is fine
-    again = attest(Replayer(raw_pkg), proto, ledger, config)
+    again = attest(Replayer(raw_pkg), proto, ledger, config, archive=archive)
     assert not again.passed and "duplicate nonce" in again.error
-    assert len(ledger) == 4  # two cert bundles (measure, appraise constructors) + two runs
+    assert len(ledger) == 3  # the reference + two runs
 
 
 def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
@@ -130,7 +134,7 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
 
     from pybb.attestation.ledger_runs import archiver
 
-    archive = archiver(tmp_path / "evidence")  # unique names: two cert bundles must not share a file
+    archive = archiver(tmp_path / "evidence")
     live = attest(client, proto, ledger, config, archive=archive)
     assert live.passed, live.error
 
@@ -150,21 +154,16 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
     assert of_live[0].verdict.interpreter == "legacy-walker"
     prov = of_live[0].golden_provenance
     assert prov[0] == GoldenProvenance(source="bundle", ref=f"bundle/{live.bid}", asp="hashevidence")
-    # the appraisal package's own certification branch was judged against the cert bundle that
-    # registered the appraisal run's configuration (plan T.6/T.7); nothing is blessed in this test
-    from pybb.attestation.ledger_cert import cert_bundles
-    registered = {c.constructor: c for _tx, c in cert_bundles(ledger, config.appraiser_id)}
-    assert set(registered) >= {"measure", "appraise"}
-    assert prov[1] == GoldenProvenance(source="cert", ref=f"bundle/{registered['appraise'].bid}",
-                                       targets=["stack", "self", "version"])  # the latest SELFCERT recorded before the appraisal
-    assert prov[2] == GoldenProvenance(source="cert", ref=f"bundle/{registered['appraise'].bid}",
-                                       targets=["in:term", "in:session", "in:manifest"])
-    branch_verdicts = [c for c in audit.components if c.target_asp.startswith("cvm:")]
-    # 6 goldenbytes_appr over the appraisal's own six slots; the live verdicts over the measurement's
-    # six slots ride along as magic_appr pass-throughs
-    assert len(branch_verdicts) == 6 and {c.appr_asp for c in branch_verdicts} == {"goldenbytes_appr"}
-    assert all(c.passed for c in branch_verdicts)
-    assert len([c for c in audit.components if c.appr_asp == "magic_appr"]) >= 6
+    # the appraisal package's own provenance block was judged (plan U.3): its stack against the
+    # reference recorded before it (nothing is blessed in this test), its inputs against the digests
+    # this CVM prints over the bundle's own archived request
+    assert prov[1] == GoldenProvenance(source="bundle", ref=live.reference, targets=["asp:generate_nonce", "self", "version"])
+    assert prov[2] == GoldenProvenance(source="request", targets=["input:evidence", "input:manifest", "input:session", "input:term"])
+    block = [c for c in audit.components if c.appr_asp == "goldenbytes_appr" and c.target_asp.startswith("prov:")]
+    # 7 goldenbytes_appr over the appraisal's own seven slots; the live verdicts over the measurement's
+    # eleven slots ride along as magic_appr pass-throughs
+    assert len(block) == 7 and all(c.passed for c in block)
+    assert len([c for c in audit.components if c.appr_asp == "magic_appr"]) >= 11
 
     # tamper the archived live appraisal package: the fetch refuses it
     p = Path(next(l.path for l in ledger.get(live.appraisal_bid).blob.locations if l.store == "local"))
@@ -178,17 +177,16 @@ def test_appraisal_paths_against_the_real_cvm(tmp_path, config):
     assert not tampered and "blob_sha256" in tampered.error
 
 
-def test_certified_runs_with_the_real_cvm(tmp_path, config):
-    """Plan T: every run is RUN_CERTIFIED; the first writes a cert bundle
-    (SELFCERT) on its own; the live appraisal judges the measurement's six
-    slots against it; a rebuilt ASP changes the stack digest, gets its own
-    cert bundle, and fails against the old blessing until re-blessed."""
+def test_prov_runs_with_the_real_cvm(tmp_path, config):
+    """Plan U: every measurement is wrapped in `prov`; the first establishes
+    its reference on its own; the live appraisal judges every provenance
+    slot against it; a rebuilt ASP changes its `asp:<id>` digest and fails
+    against the old blessing until a measurement made with it is blessed."""
     import shutil
 
     from pybb.attestation.client import CvmConfig
-    from pybb.attestation.ledger import CERT_SLOTS, split_certified
-    from pybb.attestation.ledger_cert import bless, cert_bundles, cert_view_of, certify, verify_cert
-    from pybb.attestation.ledger_runs import appraise_bundle, archiver, fetch_bundle, ledger_protocol
+    from pybb.attestation.ledger_prov import bless, prov_view_of, reproduce, verify_prov
+    from pybb.attestation.ledger_runs import appraise_bundle, archiver
 
     proto = ProtocolDir.load(str(L1A))
     cfg = config.model_copy(update={"golden_root": str(tmp_path / "golden")})
@@ -202,97 +200,68 @@ def test_certified_runs_with_the_real_cvm(tmp_path, config):
     for name in NEEDED_ASPS:
         shutil.copy2(Path(real.asp_bin) / name, asps / name)
     client = CvmSubprocessClient(real.model_copy(update={"asp_bin": str(asps)}))
+    keys = sorted(["self", "version", "asp:generate_nonce", "asp:hashfile",
+                   "input:evidence", "input:manifest", "input:session", "input:term"])
 
-    # 1. a certified live run: cert bundle written first, measurement + appraisal certified
+    # 1. a prov live run: the reference measured first, then the run; every slot judged against it
     predicate = make_attestation_predicate(client, {proto.protocol_id: proto}, archive_dir=tmp_path / "evidence",
                                            ledger=ledger, ledger_config=cfg)
     v = predicate({"protocol": proto.protocol_id})
     assert v.error == "", v.error
-    assert v.passed
+    assert v.passed and v.prov and v.reference.startswith("bundle/")
     m, a = ledger.get(v.bid), ledger.appraisals_of(v.bid)[0]
-    by = {c.constructor: c for _tx, c in cert_bundles(ledger, cfg.appraiser_id)}
-    assert set(by) == {"measure", "appraise"}  # both certified runs registered their configuration (plan T.6)
-    c1 = by["measure"]
-    assert c1.role == "cert" and c1.nonce is None and c1.bid == c1.response_sha256
-    mv = cert_view_of(ledger, m, cfg)
-    cv = cert_view_of(ledger, c1, cfg)
-    assert mv is not None and cv is not None and mv.six == cv.six and mv.cvm_version == "0.6.0"
-    assert set(cv.detail) == {f"file:{asps / n}" for n in NEEDED_ASPS} | {f"file:{real.cvm_binary}"}
+    ref_bid = v.reference.split("/", 1)[1]
+    ref = ledger.get(ref_bid)
+    assert ref.role == "measurement" and ref.request is not None and not ledger.appraisals_of(ref_bid)
+    assert ledger.tx_of(f"bundle/{ref_bid}") < ledger.tx_of(f"bundle/{m.bid}")  # the reference predates the run
+    mv, rv = prov_view_of(ledger, m, cfg), prov_view_of(ledger, ref, cfg)
+    assert mv is not None and rv is not None and mv.values == rv.values and mv.cvm_version == "0.6.0"
+    assert set(mv.asps) == {"generate_nonce", "hashfile"} and mv.occurrences["asp:hashfile"] == 4
     assert a.golden_provenance == [GoldenProvenance(source="protocol"),
-                                   GoldenProvenance(source="cert", ref=f"bundle/{c1.bid}", targets=["stack", "self", "version"]),
-                                   GoldenProvenance(source="cert", ref=f"bundle/{c1.bid}", targets=["in:term", "in:session", "in:manifest"])]
-    assert ledger.tx_of(f"bundle/{c1.bid}") < ledger.tx_of(f"bundle/{m.bid}")  # the reference predates the run
-    # the CVM judged the six slots: six more goldenbytes_appr components, all passing
-    six = [c for c in v.components if c.target_asp.startswith("cvm:")]
-    assert len(six) == 6 and all(c.passed for c in six) and len(v.components) == 6 + 7  # + the outer signature's sig_appr
-    # the measurement's record: request blobs, no pins; the PROTOCOL view is the plain package
-    assert m.request is not None and m.to_dict().get("term_sha256") is None
-    payload = fetch_bundle(ledger, m.bid, cfg).payload
-    view = split_certified(payload, ledger_protocol(proto).session)
-    assert view.protocol[1]["EvidenceT_CONSTRUCTOR"] == "asp_evt" and len(view.cert[0]["RawEv"]) == 6
-    vc = verify_cert(ledger, cfg, m)
-    assert vc and set(vc.stack_certs) == {c1.bid, by["appraise"].bid} and vc.input_certs == [c1.bid] and not vc.blessed
-    # the appraisal of a certified bundle is itself certified; its audit judges its branch too
+                                   GoldenProvenance(source="bundle", ref=v.reference, targets=keys)]
+    block = [c for c in v.components if c.target_asp.startswith("prov:")]
+    assert len(block) == 11 and all(c.passed for c in block) and len(v.components) == 6 + 11
+    assert verify_prov(ledger, cfg, m) and not verify_prov(ledger, cfg, m).blessed
+    rp = reproduce(client, ledger, cfg, m)
+    assert rp and all(rp.lines_equal.values()), rp.error  # this CVM reprints the archived inputs to the same digests
     audit = appraise_bundle(client, proto, ledger, cfg, a.key_id, archive=archive)
     assert audit.error == "", audit.error
-    assert audit and audit.golden_provenance[1].source == "cert"
+    assert audit and [g.source for g in audit.golden_provenance] == ["bundle", "bundle", "request"]
+    assert verify_prov(ledger, cfg, a, client), verify_prov(ledger, cfg, a, client).differ
 
-    # 2. bless; a later appraisal of m takes the stack trio from the blessing
-    b1 = bless(ledger, cfg, c1.bid, note="first install")
+    # 2. bless the reference; a later appraisal of m takes its expectations from the blessing
+    bless(ledger, cfg, ref_bid, note="first install")
     later = appraise_bundle(client, proto, ledger, cfg, m.bid, archive=archive)
     assert later.error == "", later.error
-    assert later and later.golden_provenance[1] == GoldenProvenance(
-        source="blessing", ref=f"blessing/{c1.bid}", targets=["stack", "self", "version"])
-    # audit of the cert bundle itself against the blessing: every slot and binary passes
-    ca = appraise_bundle(client, None, ledger, cfg, c1.bid, archive=archive)
-    assert ca.error == "", ca.error
-    assert ca.passed and ca.signature_ok and ca.golden_provenance[0].ref == f"blessing/{c1.bid}"
-    assert len([c for c in ca.components if c.appr_asp == "goldenbytes_appr"]) == 6 + len(NEEDED_ASPS) + 1
+    assert later and later.golden_provenance[1] == GoldenProvenance(source="blessing", ref=f"blessing/{ref_bid}", targets=keys)
 
-    # 3. certify explicitly for the combined constructor: a distinct configuration, same stack
-    from pybb.attestation.ledger_runs import combined_request, shaped_protocol
-    cp = shaped_protocol(proto, "combined")
-    c_comb = certify(client, cp, ledger, cfg, combined_request(cp), archive=archive, constructor="combined")
-    assert c_comb and c_comb.created and c_comb.values["stack"] == cv.six["stack"] and c_comb.values["in:term"] != cv.six["in:term"]
-    assert not certify(client, cp, ledger, cfg, combined_request(cp), archive=archive, constructor="combined").created  # idempotent
-    stack_before = {c.bid for _tx, c in cert_bundles(ledger, cfg.appraiser_id)}
-
-    # 4. "rebuild" one ASP: a new stack digest, a new cert bundle, judged against the old blessing
-    (asps / "nonce_appr").write_bytes((asps / "nonce_appr").read_bytes() + b"\n# rebuilt\n")
+    # 3. "rebuild" one ASP: its digest changes; the run is judged against the old blessing and fails there only
+    (asps / "generate_nonce").write_bytes((asps / "generate_nonce").read_bytes() + b"\n# rebuilt\n")
     predicate.forget({"protocol": proto.protocol_id})
     v2 = predicate({"protocol": proto.protocol_id})
     assert v2.error == "", v2.error
+    assert not v2.passed
+    failing = [(c.target_asp, (c.args or {}).get("asp")) for c in v2.components if not c.passed]
+    assert failing == [("prov:asp", "generate_nonce")]
     m2 = ledger.get(v2.bid)
-    new = {c.constructor: c for _tx, c in cert_bundles(ledger, cfg.appraiser_id) if c.bid not in stack_before}
-    assert set(new) == {"measure", "appraise"}  # the rebuilt stack: both constructors registered anew
-    c2 = new["measure"]
-    assert cert_view_of(ledger, c2, cfg).six["stack"] != cv.six["stack"]
-    assert not v2.passed  # the CVM judged the stack slot against the blessed one: FAIL
-    failing = {c.target_asp for c in v2.components if not c.passed}
-    assert failing == {"cvm:stack"}
-    a2 = ledger.appraisals_of(v2.bid)[0]
-    assert a2.golden_provenance[1].ref == f"blessing/{c1.bid}" and a2.golden_provenance[2].ref == f"bundle/{c2.bid}"
-    vc2 = verify_cert(ledger, cfg, m2)
-    assert vc2.certified and set(vc2.stack_certs) == {c2.bid, new["appraise"].bid} and vc2.stack_blessed_latest is False
-    drift = appraise_bundle(client, None, ledger, cfg, c2.bid, archive=archive)
+    vp = verify_prov(ledger, cfg, m2)
+    assert vp.prov and vp.blessed and vp.differ == ["asp:generate_nonce"]
+    drift = appraise_bundle(client, proto, ledger, cfg, ledger.appraisals_of(v2.bid)[0].key_id, archive=archive)
     assert drift.error == "", drift.error
-    assert not drift.passed
-    assert {(c.args or {}).get("filepath", c.target_asp) for c in drift.components if not c.passed} == {
-        str(asps / "nonce_appr"), "cvm:stack"}
-    # bless the rebuilt stack: the next run passes again
-    bless(ledger, cfg, c2.bid, note="rebuilt nonce_appr")
+    assert not drift.passed  # the appraisal package's own block ran the rebuilt nonce ASP too
+    # bless a measurement made with the rebuilt binary: the next run passes again
+    bless(ledger, cfg, m2.bid, note="rebuilt generate_nonce")
     predicate.forget({"protocol": proto.protocol_id})
     v3 = predicate({"protocol": proto.protocol_id})
     assert v3.error == "" and v3.passed, v3.error
-    assert verify_cert(ledger, cfg, ledger.get(v3.bid)).stack_blessed_latest is True
-    ok = appraise_bundle(client, None, ledger, cfg, c2.bid, archive=archive)
-    assert ok.passed and ok.golden_provenance[0].ref == f"blessing/{c2.bid}", ok.error
+    assert v3.reference == f"blessing/{m2.bid}" and verify_prov(ledger, cfg, ledger.get(v3.bid))
 
-    # 5. policy: a manual installation runs plain and reads as uncertified
-    manual = cfg.model_copy(update={"certify": "manual"})
+    # 4. policy: a manual installation runs plain and carries no provenance
+    manual = cfg.model_copy(update={"prov": "manual"})
     r = attest(client, proto, ledger, manual, archive=archive)
-    assert r.error == "" and r.passed and not r.certified
-    assert cert_view_of(ledger, ledger.get(r.bid), manual) is None and len(r.components) == 6
+    assert r.error == "" and r.passed and not r.prov and r.reference == ""
+    assert prov_view_of(ledger, ledger.get(r.bid), manual) is None and len(r.components) == 6
+    assert ledger.get(r.bid).request is not None  # unwrapped runs still archive their inputs
 
 
 def test_nonced_provisioning_bundle_verifies_and_keys_by_nonce(tmp_path, config):
@@ -375,5 +344,7 @@ def test_combined_shape_against_the_real_cvm(tmp_path, config):
     audit = appraise_bundle(client, proto, ledger, config, a.bid, archive=archive)
     assert audit.error == "", audit.error
     assert audit and audit.binding_ok is True and audit.signature_ok is True and audit.nonce_wellformed is True
-    assert len(audit.components) == 13 + 7 and needs_keep(ledger, ledger.get(audit.appraisal_bid))  # + six certified slots + outer sig
+    block = [c for c in audit.components if c.appr_asp == "goldenbytes_appr" and c.target_asp.startswith("prov:")]
+    assert len(block) == 7 and all(c.passed for c in block)  # the combined package's own block (on the appraiser nonce)
+    assert needs_keep(ledger, ledger.get(audit.appraisal_bid))
     assert len(ledger.appraisals_of(m.bid)) == 2

@@ -41,24 +41,22 @@ context evidence and the Rocq scenario — see
    `scripts/immudb_dev.sh bootstrap` to create database `pybb` and user
    `pybb`; `scripts/immudb_dev.sh rotate-admin NEWPASS` replaces the default
    admin password. `pip install -e '.[ledger]'` adds `immudb-py`.
-3. **Let the CVM certify itself; bless what you trust.** Every run pybb
-   makes is a `RUN_CERTIFIED` request (policy `certify`, default `always`):
-   the CVM wraps pybb's term in its own six-slot branch — a digest of its
-   executable, of every ASP binary the manifest names, and of the term,
-   session and manifest it parsed — under the run's signature. pybb hashes
-   nothing. The first certified run whose six slots match no `cert` bundle
-   by this writer makes the CVM describe itself in detail (`SELFCERT`) and
-   records that as a `cert` bundle; the live appraisal then judges the
-   measurement's six slots against the registered inputs and, once you have
-   blessed a cert bundle, against the blessed stack. So after installing or
+3. **Let the CVM record its provenance; bless what you trust.** Every
+   measurement pybb makes is wrapped in Copland `prov` (policy `prov`,
+   default `always`): the CVM measures, under the run's signature, its own
+   executable, its version, the four inputs it parsed and every ASP binary
+   right before running it. pybb hashes nothing. The first `prov` run of a
+   protocol by a writer with no reference makes the CVM measure once more
+   first and records that as the reference; the live appraisal then judges
+   every provenance slot of the run against it, and, once you have blessed
+   a measurement bundle, against the blessed one. So after installing or
    rebuilding asp-libs or the CVM: run once, then
-   `python examples/ledger_cert.py list` and
-   `python examples/ledger_cert.py bless <cert bid>` (or
-   `certify <protocol> --bless` to do both ahead of time). A rebuilt binary
-   fails the next run's `cvm:stack` slot until its new cert bundle is
-   blessed; `ledger_cert.py audit <cert bid>` shows which binary changed.
-   `ledger_cert.py show` and `appraise_from_ledger.py` print the six values
-   and the cert bundles they equal (plan T).
+   `python examples/ledger_prov.py list` and
+   `python examples/ledger_prov.py bless <bid>`. A rebuilt binary fails the
+   next run's `asp:<id>` (or `self`) slot until a measurement made with it
+   is blessed; `ledger_prov.py verify <bid>` shows which slot differs.
+   `ledger_prov.py show` and `appraise_from_ledger.py` print the values and
+   how they compare with the reference (plan U).
 4. **Evidence repository** (optional until you want durability). Clone any
    git repository you choose and set `PYBB_EVIDENCE_REPO` to the clone's
    path, or write the path to `~/.pybb/evidence_repo`. The repository's
@@ -83,8 +81,8 @@ context evidence and the Rocq scenario — see
 | `golden_root` | `PYBB_GOLDEN_ROOT` or `golden` | where provisioning bundles live |
 | `min_assurance` | `signed+nonce` | runs below it are refused at commit |
 | `assurance_exceptions` | `{}` | `protocol_id -> reason` for protocols allowed below the minimum |
-| `certify` | `always` | which runs the CVM certifies (`RUN_CERTIFIED`, plan T.5): `always`; `episode` (the first run of each predicate instance); `manual` (only a measurement carrying `"certify": true`, or `ledger_request(bid, certify=True)`); `interval:<seconds>` (when this writer's last certified run is older). Certification is read off the package, never stored; uncertified runs still archive their request |
-| `blob_dir` | `blobs` | under `state_dir`: the content-addressed request files (`term`, `session`, `manifest`) every bundle states |
+| `prov` | `always` | which runs are wrapped in Copland `prov` (plan U.1): `always`; `episode` (the first run of each predicate instance); `manual` (only a measurement carrying `"prov": true`, or `ledger_request(bid, prov=True)`); `interval:<seconds>` (when this writer's last wrapped run is older). Provenance is read off the package, never stored; unwrapped runs still archive their request |
+| `blob_dir` | `blobs` | under `state_dir`: the content-addressed request files (`manifest`, `session`, `term`, `evidence`) every bundle states |
 | `fail_open` | `False` | with `True`, a ledger outage leaves the verdict unledgered instead of failing it |
 | `default_shape`, `shapes` | `split` (`PYBB_BUNDLE_SHAPE`), `{}` | the bundle shape per protocol: `split` (two CVM runs; the appraisal can also happen later, by anyone with the package) or `combined` (one run yielding the same two artifacts; the live appraisal judges the measurements only) — plan section M |
 | `appraiser_id` | generated once under `state_dir` | opaque id of this installation; never a hostname |
@@ -282,14 +280,16 @@ documented and awaiting a decision in plan section J.
 - The verified summarizer does not type-check an audit of an appraisal
   package; those verdicts are read by slot layout and recorded as
   `interpreter: legacy-walker`.
-- A run's stack and configuration are six CVM digests in its own package,
-  compared with the `cert` bundles on the ledger. They say what the CVM
-  measured when it ran; what they do not cover is listed in plan T.8:
-  shared libraries an ASP loads at run time, and the fact that `in:session`
-  and `in:term` carry absolute paths, so configuration digests compare only
-  within one installation while `stack` and `self` compare across them. An
-  uncertified run (policy `manual`) is tied to a stack only by writer and
-  order, and readers label it *inferred*.
+- A run's provenance is the set of CVM digests in its own package
+  (executable, version, inputs, each ASP binary right before it ran),
+  compared with an earlier measurement on the ledger. They say what the CVM
+  measured when it ran; what they do not cover is listed in plan T.8 and
+  the prov design: shared libraries an ASP loads at run time, `sig`'s own
+  binary (it runs outside the block; the signature vouches for it), and the
+  fact that `input:session` and `input:term` carry absolute paths, so input
+  digests compare only within one installation while `self`, `version` and
+  `asp:*` compare across them. An unwrapped run (policy `manual`) carries
+  no provenance and readers infer nothing about it.
 - Legacy bundles (provisioned before nonces) are recorded by content hash
   with `assurance: signed` until the protocol is re-provisioned.
 - Provisioning overwrites `golden/_bundles/<pid>/provision_bundle.json`. A

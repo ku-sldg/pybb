@@ -197,10 +197,10 @@ for the demos.
 3. `export PYBB_IMMUDB_PASSWORD='<8-32 chars, upper+lower+digit+symbol>'`
    then `scripts/immudb_dev.sh bootstrap` (database `pybb2`, user `pybb`),
    and `scripts/immudb_dev.sh rotate-admin NEWPASS` once.
-4. `python examples/ledger_cert.py certify --all --bless` — have the CVM
-   certify itself for every protocol and bless the result (plan section T);
-   runs also register their configuration on their own, so this step only
-   needs repeating to bless a rebuilt stack.
+4. Run each protocol once, then `python examples/ledger_prov.py list` and
+   `python examples/ledger_prov.py bless <bid>` for the measurement bundle
+   you trust (plan section U); a first run establishes its own reference,
+   so this step only needs repeating to bless a rebuilt stack.
 5. Optional: clone your evidence repository and `export
    PYBB_EVIDENCE_REPO=<clone path>`; `python examples/ledger_push.py`
    after an episode, `python examples/ledger_reconcile.py` to check.

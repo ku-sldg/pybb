@@ -13,10 +13,11 @@ appraisal bundle. There are no kinds of appraisal: live, first-later and
 audit are positions in the chain, and each appraisal's `golden_provenance`
 says where its goldens came from. A measurement bundle is judged by the
 protocol's companions (or by --session, a different policy); an appraisal bundle is
-judged inside the CVM (its signature, appraiser nonce and binding); a
-`cert` bundle is judged against a blessing (--against picks it). Beside
-every bundle the graph shows the six slots the CVM certified and the cert
-bundles they equal (docs/ledger_plan.md T.7).
+judged inside the CVM (its signature, appraiser nonce and binding). A
+package whose term carried `prov` has its provenance slots judged too,
+against the reference (--against picks it). Beside every bundle the graph
+shows the provenance the CVM recorded and how it compares with the
+reference (docs/ledger_plan.md U.4).
 
 Backend: --ledger FILE for a FileLedger, otherwise immudb from the
 environment (PYBB_IMMUDB_USER / PYBB_IMMUDB_PASSWORD, host 127.0.0.1:3322,
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from pybb.attestation import CvmSubprocessClient, FileLedger, ProtocolDir
 from pybb.attestation.ledger import LedgerConfig
-from pybb.attestation.ledger_cert import cert_view_of, verify_cert
+from pybb.attestation.ledger_prov import prov_view_of, verify_prov
 from pybb.attestation.ledger_runs import appraise_bundle, archiver
 
 REPO = Path(__file__).parent.parent
@@ -73,20 +74,16 @@ def show_bundle(ledger, bid: str, indent: str = "", config=None) -> None:
         print(f"{indent}  location {loc.store}: {loc.path}")
     for i in b.inputs or []:
         print(f"{indent}  input {i.bid[:16]}…  binding_hash {(i.binding_hash or '')[:16]}…")
-    view = cert_view_of(ledger, b, config)
+    view = prov_view_of(ledger, b, config)
     if view is None:
-        print(f"{indent}  certified: no")
+        print(f"{indent}  provenance: none")
     else:
-        print(f"{indent}  certified: cvm={view.cvm_version} stack={view.values.get('stack', '')[:16]}… "
-              f"self={view.values.get('self', '')[:16]}… inputs={[view.values.get(k, '')[:8] for k in ('in:term', 'in:session', 'in:manifest')]}"
-              f"{'  binaries=' + str(len(view.detail)) if view.detail else ''}")
-    if b.role == "cert":
-        blessing = ledger.blessing_of(b.key_id)
-        print(f"{indent}  cert: constructor={b.constructor or '-'}{'  blessed: ' + blessing.created_at if blessing else ''}")
-    elif view is not None:
-        v = verify_cert(ledger, config, b)
-        print(f"{indent}  cert check: {'ok' if v else 'PROBLEMS ' + '; '.join(v.problems)} "
-              f"stack_certs={len(v.stack_certs)} input_certs={len(v.input_certs)} blessed={v.blessed}")
+        print(f"{indent}  provenance: cvm={view.cvm_version} self={view.values.get('self', '')[:16]}… "
+              f"asps={sorted(view.asps)} inputs={[view.values.get(k, '')[:8] for k in sorted(view.inputs)]}")
+        blessing = ledger.blessing_of(b.key_id) if b.role == "measurement" else None
+        v = verify_prov(ledger, config, b)
+        print(f"{indent}  reference: {v.reference or '-'} {'equal' if v else 'DIFFER ' + ', '.join(v.differ) if v.differ else 'PROBLEMS ' + '; '.join(v.problems)}"
+              f"{'  blessed: ' + blessing.created_at if blessing else ''}")
     if b.verdict is not None:
         v = b.verdict
         print(f"{indent}  verdict: passed={v.passed} components={v.components_total} "
@@ -108,7 +105,7 @@ def main() -> int:
     ap.add_argument("--ledger", help="FileLedger path (default: immudb from the environment)")
     ap.add_argument("--archive-dir", default=str(REPO / "evidence"),
                     help="where the new appraisal package is archived (default: evidence/)")
-    ap.add_argument("--against", help="the blessing key (or cert bid) whose certified values to judge against")
+    ap.add_argument("--against", help="the blessing key (or measurement bid) whose provenance to judge against")
     ap.add_argument("--no-run", action="store_true", help="show the graph only; run nothing")
     args = ap.parse_args()
 
@@ -122,12 +119,10 @@ def main() -> int:
         return 0
 
     target = ledger.get(bid)
-    protocol = None
-    if target.role != "cert":  # cert bundles need no protocol
-        proto_dir = FIXTURES / target.protocol_id
-        if not (proto_dir / "session.json").is_file():
-            sys.exit(f"no protocol dir at {proto_dir}")
-        protocol = ProtocolDir.load(str(proto_dir))
+    proto_dir = FIXTURES / target.protocol_id
+    if not (proto_dir / "session.json").is_file():
+        sys.exit(f"no protocol dir at {proto_dir}")
+    protocol = ProtocolDir.load(str(proto_dir))
     session = json.loads(Path(args.session).read_text()) if args.session else None
     print(f"\n== signed appraisal of {target.role} bundle {bid[:16]}… ==")
     rep = appraise_bundle(CvmSubprocessClient(), protocol, ledger, config, bid,

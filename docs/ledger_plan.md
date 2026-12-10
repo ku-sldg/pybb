@@ -2893,7 +2893,7 @@ recreated.
 
 ## T. CVM self-certification: certified runs and the records they make redundant (design 2026-12-01)
 
-**STATUS: implemented 2026-12-01** (`ledger.py` v3 models, `ledger_runs.py`, `ledger_cert.py`,
+**STATUS: implemented 2026-12-01; to be superseded by section U** (`ledger.py` v3 models, `ledger_runs.py`, `ledger_cert.py`,
 `examples/ledger_cert.py`; `ledger_context.py` deleted; `pybb2` recreated; 94 unit tests and
 the real-CVM integration suite pass). The
 mechanism is the CVM's and is specified in the cvm repo,
@@ -3144,6 +3144,185 @@ is now small, since the CVM already cuts the views. Section G untouched.
     The verifier's procedure is: fetch (hash gate), `reproduce` (own CVM),
     `appraise` (own CVM, goldens from the earlier SELFCERT and the
     registration), optionally `audit` the referenced cert bundle.
+
+## U. Provenance replaces self-certification: `prov t` and the `prov:*` events (design 2026-12-09)
+
+**STATUS: approved 2026-12-09 (decisions U.6 taken as proposed; implementation under way).** The mechanism is the CVM's, specified in
+`cvm/docs/prov_design.md` and landed on copland-spec `feature/prov`, cvm
+`feature/copland-provenance`, manifest-tools `feature/prov`, rust-am-lib
+`feature/prov` and cvm-mcp `feature/prov` (2026-12-09). The side-car ASPs,
+`SELFCERT` and `RUN_CERTIFIED` of section T exist only on the cvm branch
+`feature/sidecar-self-cert` and are not carried forward. This section records
+what the ledger does with the new mechanism and what of T it retires.
+
+### U.0 What the CVM now does
+
+One term constructor, `prov t`. The CVM elaborates it at intake into the six
+executor measurements followed by `t` with every dispatched ASP `a` replaced
+by `(meas a) < a`: a right-path split whose left branch holds the digest of
+the binary the dispatcher is about to run and whose right branch is `a`
+over the evidence as before. No new request action, no new response shape:
+a `RUN` whose term contains `prov` returns a plain `ProtocolRunResponse`.
+Four reserved ids, served by the dispatcher before the manifest is
+consulted and typed by a built-in fragment a session may repeat verbatim
+but not retype:
+
+```
+prov:self                    sha256 of the running CVM executable
+prov:version                 the release string, base64
+prov:input {input: manifest|session|term|evidence}
+                             sha256 of the CVM's canonical printing of the input as parsed
+prov:asp   {asp: <id>}       sha256 of the binary resolved for <id>, taken right before its exec
+```
+
+Measured by `test/prov_term.py` (37 checks) and cvm-mcp's
+`testing/prov_sweep.py`: `prov (hashfile)` is eight slots; two occurrences
+of an ASP are two pairs; `@q[prov t]` and `bpar` are measured by the CVM
+that runs each part; `cvm --canonical` prints the four inputs whose sha256
+are the four `prov:input` slots.
+
+### U.1 What T leaves behind
+
+| T | fate |
+|---|---|
+| `SELFCERT`, `RUN_CERTIFIED`, `CertifiedRunResponse`, `CERT`/`PROTOCOL` views | **gone**: there is one action and one response; the provenance events sit inside the package at the positions the type gives them |
+| `cvm:stack` (one digest over all manifest binaries) and the `SELFCERT` detail `file:<path>` | **replaced** by one `prov:asp` event per dispatched occurrence, named by ASP id; a changed binary fails at its own occurrence. Coverage changes from *the manifest's ASPs* to *the ASPs the term runs*, which is what the evidence depends on |
+| `cvm:hashbytes` | **gone**; `hashevidence` (asp-libs) is the measured equivalent |
+| `in:term`, `in:session`, `in:manifest` | **kept** as `prov:input`, plus **`evidence`**: the initial evidence as received, so an appraisal run's block binds the package it judged (prov design decision 4) |
+| role `cert`, `certify`, `ensure_cert`, registration (T.6) | **gone**: the reference is an ordinary measurement bundle whose term carries `prov`, blessed by the operator (U.3) |
+| `CertView`, `split_certified`, `_is_cert_type`, `cert_slot_name` | **replaced** by `ProvView`/`prov_values`: the `prov:*` events anywhere in a type, keyed `self`, `version`, `input:<which>`, `asp:<id>#<n>` (n-th occurrence) |
+| `LedgerConfig.certify` policy | **renamed** `prov`, same values (`always`, `episode`, `manual`, `interval:<s>`): whether a run's term is wrapped |
+| `request: RequestFiles` (`json.dumps` bytes) | **kept, changed**: the four canonical blobs exactly as `cvm --canonical` prints them (the decoder is order-insensitive since copland-spec PR #4), named by the digest the same command prints beside each, so `sha256(blob) == prov:input slot` (prov design §8a); pybb computes no hash |
+| blessing per protocol (T.7a) | **kept**: a blessing names a measurement bundle of that protocol by this writer |
+
+### U.2 Runs
+
+- **Measurement**: `prov (M) -> !`, M the protocol's measurement term with
+  its in-protocol nonce as today. Everything the block produced is under the
+  signature; `sig`'s own binary is not measured (it runs outside the block)
+  and is vouched for by the signature verifying under the registered key.
+- **Appraisal** (live or later):
+  `(hashevidence +<+> APPR) -> ((prov nonce) -> !)` over the measurement
+  `PAYLOAD` as initial evidence: the block wraps the appraiser's nonce and
+  sits *after* `APPR`, never beneath it. Beneath it (`prov (APPR)`) fails:
+  `APPR` finds the run's own `prov:*` events under it and generates duals
+  for them with no golden injected (checked against the CVM 2026-12-09). A
+  `CPY` sibling is not an option either: the CVM's JSON decoder does not
+  recognise it. The block's value is `self`, `version`, `asp:generate_nonce`
+  and the four inputs, `input:evidence` being the digest of the package
+  judged. `APPR` dispatches nothing and the duals it runs are not measured
+  (prov design §6), so the appraisal's own binaries are vouched for by this
+  block only through the executor slots. Verified on the real CVM: 27 slots
+  `[sig, meas(nonce), nonce, six stack slots, hashevidence, APPR…]`, and
+  `cvm --canonical` over the appraisal request prints the digest the
+  package's `input:evidence` slot holds.
+- **Provisioning**: plain, as T.10.8.
+- **Combined** (M.2): the block wraps the appraiser's nonce only, as in the
+  appraisal; M cannot be wrapped, since the `APPR` beside it would judge
+  the block live with no golden.
+
+### U.3 Expectations
+
+A package's own values are never its expectation (T.10.10 stands). For a
+live appraisal of a measurement, and for a stored one:
+
+- **stack** (`self`, `version`, every `asp:<id>`): from the writer's latest
+  blessing of a `prov` measurement bundle *of this protocol*, else the
+  writer's latest earlier `prov` measurement bundle of this protocol,
+  recorded before the run. One
+  value per ASP id serves every occurrence. When the writer has none, pybb
+  runs the measurement once more first and records it, as
+  `ensure_stack_reference` does today. An ASP the reference never ran
+  (a changed term) gets `MISSING_GOLDEN_B64` and fails closed.
+- **inputs** of a measurement (`manifest`, `session`, `term`, `evidence`):
+  from the same reference bundle. They are constants of a protocol
+  configuration, so a differing value is the finding "this run was
+  configured differently", exactly what T's registration detected but
+  without a second bundle.
+- **inputs** of an appraisal package (judged later, by its audit): the
+  digests the verifier's own CVM prints over the bundle's four archived
+  request blobs (`cvm --canonical`, each canonical line followed by its
+  base64 sha256, added 2026-12-09); `input:evidence` is thereby the digest
+  of the package it judged. No earlier run received that package, so no
+  reference holds these; pybb compares slot values and hashes nothing (Q.1
+  stays at zero). Recorded as `GoldenProvenance(source="request")`.
+- **archived request blobs** are the CVM's canonical lines themselves, so
+  sha256(blob) is the slot value and a verifier's `--canonical` reprints
+  them byte for byte.
+
+`inject_prov_goldens(et, goldens)` puts `golden_b64` into each `prov:*`
+event's args by key; `goldenbytes_appr` judges, as today.
+
+### U.4 Readers and commands
+
+- `ProvView(bundle)`: the `prov:*` values of a package by key, from the
+  archived `PAYLOAD` and its type; works on any package, measurement or
+  appraisal.
+- `verify_prov(ledger, bundle)`: the reference bundle the values are judged
+  against (U.3) and, per key, equal or not; a mismatch names the ASP id and
+  occurrence. Replaces `verify_cert`. For a bundle without `prov` in its
+  term: `prov: false`, nothing inferred.
+- `reproduce(bid)`: `cvm --canonical` over the four archived blobs must
+  reprint them byte for byte, and their sha256 must equal the package's
+  `input:*` slots. Equal `self`/`version`: the verifier runs the same
+  release. Replaces `reproduce_cert`.
+- `bless <bid>` unchanged in form, now over a measurement bundle; `certify`
+  and `audit <cert bid>` go (the per-binary detail is in every measurement).
+- `ledger_cert.py` → `ledger_prov.py` (`show`, `verify`, `reproduce`,
+  `bless`); `appraise_from_ledger.py` prints the `ProvView` beside every
+  bundle.
+- Layout readers (`slot_layout`, `components_from_layout`, `hash_branch`,
+  `lift_measurement`, `interpret_appraisal`) see the elaborated shape:
+  each measured ASP is `split_evt (asp_evt prov:asp mt) (asp_evt a …)`.
+  They fold a `(meas a) < a` split back to `a` when locating the protocol's
+  components (prov design §8), and nothing else changes in them.
+
+### U.5 Code impact (estimate: smaller than T, since the branch machinery goes)
+
+1. `ledger.py`: schema `pybb-ledger/v4`; `PROV_*` constants from the spec
+   (ids, keys, built-in fragment) replacing `SIDECAR_*`/`CERT_SLOTS`;
+   `ProvView`, `prov_values`, `prov_slot_name`; delete `CertView`,
+   `split_certified`, `_is_cert_type`, `_cert_values`, `protocol_view`,
+   `cert_view_of_record`, role `cert`; `RequestFiles` gains `evidence`;
+   `BlessingRecord.cert_bid` → `bundle_bid`; `certified` property →
+   `prov` (the term contains `prov`).
+2. `ledger_runs.py`: `measurement_term`/`appraisal_term`/`combined_term`
+   wrap per policy; `request_files` from `cvm --canonical`; `_run` stays a
+   `RUN`; delete `certified_payload`; readers fold pairs; `attest`/
+   `measure`/`appraise_bundle` call `prov_goldens_for_run`/`_stored`.
+3. `ledger_cert.py` → `ledger_prov.py`: `stack_reference`,
+   `ensure_stack_reference`, `prov_goldens_for_run`, `prov_goldens_for_stored`,
+   `inject_prov_goldens`, `bless`, `blessings`, `latest_blessing`,
+   `verify_prov`, `reproduce`; delete `certify`, `ensure_cert`, `find_cert`,
+   `cert_bundles`, `cert_reference`, `cert_session_protocol`.
+4. `copland.py`: `Term_prov` model; `iter_aspc_bodies`, `inject_asp_args`,
+   `normalize_term` recurse. `provision.py`: `_measurement_term` leaves
+   `prov` (strips `APPR` beneath it).
+5. `ledger_immudb.py`: `certified` → `prov`, `stack_fp` → dropped (no single
+   digest), `cvm_version` kept. `examples/ledger_cert.py` →
+   `examples/ledger_prov.py`. `ledger_records.md` rewritten for v4. Tests
+   (`test_ledger_cert.py`, `cert_fakes.py`) rewritten around `ProvView`.
+   `pybb2` recreated (P.9.8).
+6. The CVM used by pybb becomes the opam-installed one from
+   `feature/copland-provenance` (`~/.opam/5.2/bin/cvm`); cvm-mcp's
+   `CVM_BINARY` likewise.
+
+### U.6 Decisions (taken 2026-12-09; landed the same day)
+
+1. Signature placement: `prov (M) -> !`, everything signed, the `sig`
+   binary unmeasured and vouched for by the signature verifying.
+2. The `evidence` input expectation for appraisal runs comes from
+   `cvm --canonical`, which now prints each line's digest; pybb hashes
+   nothing.
+3. Reference selection: a blessing, else the writer's latest earlier
+   `prov` bundle of the protocol; an ASP absent from the reference fails
+   closed.
+4. Readers fold `(meas a) < a` pairs rather than redefine component layout.
+5. Schema v4, `pybb2` recreated, no back-compat, as every schema change so
+   far.
+6. Policy key renamed `certify` → `prov`; default `always`.
+7. Appraisal runs carry the block beside `APPR`, `(prov !) < (APPR -> …)`
+   (U.2).
 
 ## Order of work
 

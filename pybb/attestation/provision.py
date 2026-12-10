@@ -205,6 +205,12 @@ def _measurement_term(term: dict) -> dict:
             return None
         return {"TERM_CONSTRUCTOR": "att", "TERM_BODY": [body[0], inner]}
 
+    if ctor == "prov" and isinstance(body, dict):
+        inner = _measurement_term(body)
+        if inner is None:
+            return None
+        return {"TERM_CONSTRUCTOR": "prov", "TERM_BODY": inner}
+
     return term
 
 

@@ -8,12 +8,12 @@ from .client import (
     ProtocolDir,
 )
 from .ledger_immudb import ImmudbLedger
-from .ledger_cert import (
-    CertResult,
-    CertVerification,
+from .ledger_prov import (
+    ProvVerification,
+    Reproduction,
     bless,
-    certify,
-    verify_cert,
+    reproduce,
+    verify_prov,
 )
 from .ledger_repo import (
     EvidenceRepo,
@@ -139,11 +139,11 @@ from .summary import trust_summary
 
 __all__ = [
     "ImmudbLedger",
-    "CertResult",
-    "CertVerification",
+    "ProvVerification",
+    "Reproduction",
     "bless",
-    "certify",
-    "verify_cert",
+    "reproduce",
+    "verify_prov",
     "EvidenceRepo",
     "record_provision_bundles",
     "push_archive",

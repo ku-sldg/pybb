@@ -12,6 +12,7 @@ the current CVM JSON schema:
   appears in authored term files purely to reference asp_args entries and is
   stripped by normalize_term before execution
 - session ASP_Types entries use the {"FWD": {...}, "ATTRS": [...]} shape
+- prov TERM_BODY is the wrapped term itself (one-argument constructors are not lists)
 
 The dict-level term utilities (inject_asp_args, normalize_term) operate on
 plain parsed JSON, since protocol assembly is defined over authored files
@@ -103,8 +104,14 @@ class Term_bpar(BaseModel):
     TERM_BODY: Tuple[SplitStr, "Term", "Term"]
 
 
+class Term_prov(BaseModel):
+    """Run with provenance; the CVM elaborates it away at intake (cvm/docs/prov_design.md)."""
+    TERM_CONSTRUCTOR: Literal["prov"] = "prov"
+    TERM_BODY: "Term"
+
+
 Term = Annotated[
-    Union[Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar],
+    Union[Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar, Term_prov],
     Field(discriminator="TERM_CONSTRUCTOR"),
 ]
 
@@ -203,7 +210,7 @@ class Manifest(BaseModel):
 
 
 for _m in (
-    Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar,
+    Term_asp, Term_att, Term_lseq, Term_bseq, Term_bpar, Term_prov,
     EvidenceT_asp_evt, EvidenceT_left_evt, EvidenceT_right_evt,
     EvidenceT_split_evt, ProtocolRunRequest,
 ):
@@ -237,6 +244,8 @@ def iter_aspc_bodies(term: dict):
     if isinstance(body, list):
         for child in body:
             yield from iter_aspc_bodies(child)
+    elif isinstance(body, dict) and "TERM_CONSTRUCTOR" in body:  # prov
+        yield from iter_aspc_bodies(body)
 
 
 def inject_asp_args(term: dict, asp_args_map: dict) -> dict:

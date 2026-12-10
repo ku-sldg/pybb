@@ -236,27 +236,22 @@ def _ledger_checks(protocols: Dict[str, Any], config: CvmConfig, ledger_config: 
 
 
 def _context_checks(ledger: Any, ledger_config: Any, report: ReadinessReport) -> None:
-    """Plan O.10 / T: this writer's certification evidence. A missing cert
-    bundle or blessing is a problem; the audit state of the latest cert
-    bundle is reported, not judged."""
+    """Plan O.10 / U: this writer's provenance reference. No blessing by
+    this writer is a problem (runs would be judged against their own
+    predecessors only); the latest blessing and whether its bundle has been
+    appraised against it are reported, not judged."""
     from .ledger import load_appraiser_id
+    from .ledger_prov import latest_blessing
 
     writer = ledger_config.appraiser_id or load_appraiser_id(ledger_config.state_dir)
-    certs = [b for b in ledger.bundles(role="cert") if b.appraiser_id == writer]
-    if not certs:
-        report.problems.append("no cert bundle for this writer in the ledger "
-                               "(python examples/ledger_cert.py certify <protocol_id> --bless)")
+    hit = latest_blessing(ledger, writer)
+    if hit is None:
+        report.problems.append("no blessed provenance reference for this writer in the ledger "
+                               "(run once, then python examples/ledger_prov.py bless <bid>)")
         return
-    latest = certs[-1]
-    report.context["cert_bid"] = latest.key_id
-    blessed = [b for b in certs if ledger.blessing_of(b.key_id) is not None]
-    if not blessed:
-        report.problems.append("no blessing for this writer's certification in the ledger "
-                               f"(python examples/ledger_cert.py bless {latest.key_id})")
-        return
-    report.context["blessing_key"] = f"blessing/{blessed[-1].key_id}"
-    report.context["latest_cert_blessed"] = str(ledger.blessing_of(latest.key_id) is not None).lower()
-    audits = [a for a in ledger.appraisals_of(latest.key_id) if a.verdict is not None
-              and any(g.source == "blessing" and g.ref == report.context["blessing_key"]
-                      for g in a.golden_provenance or [])]
-    report.context["cert_audit"] = ("passed" if audits[-1].verdict.passed else "failed") if audits else "none"
+    key, b = hit
+    report.context["reference_bid"] = b.bundle_bid
+    report.context["blessing_key"] = key
+    audits = [a for a in ledger.appraisals_of(b.bundle_bid) if a.verdict is not None
+              and any(g.source == "blessing" and g.ref == key for g in a.golden_provenance or [])]
+    report.context["reference_audit"] = ("passed" if audits[-1].verdict.passed else "failed") if audits else "none"

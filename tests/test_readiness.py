@@ -232,38 +232,27 @@ def test_ledger_readiness_requires_the_ledger_asps(tmp_path):
     assert missing == {"generate_nonce", "nonce_appr", "hashevidence", "magic_appr", "goldenbytes_appr"}
 
 
-def test_ledger_readiness_reports_this_writers_stack_evidence(tmp_path):
-    """Plan O.10 / T: with a ledger, readiness needs a cert bundle and a
-    blessing from this writer (problems), and reports the latest cert
-    bundle's blessing and audit state (information)."""
+def test_ledger_readiness_reports_this_writers_reference(tmp_path):
+    """Plan O.10 / U: with a ledger, readiness needs a blessed provenance
+    reference by this writer (a problem), and reports the blessing and its
+    audit state (information)."""
     from pybb.attestation import FileLedger
-    from pybb.attestation.ledger_cert import bless, certify
-    from pybb.attestation.ledger_runs import ledger_protocol, measurement_request
-    from cert_fakes import CertClient
-    from test_ledger_runs import CannedClient
+    from pybb.attestation.ledger import BlessingRecord
+    from pybb.attestation.ledger_runs import record_env
+    from test_ledger import _measurement_bundle
 
     cfg = _ledger_cfg(tmp_path)
     protos = {"l1": _sig_protocol()}
     cvm = _config(tmp_path, LEDGER_ASPS)
     ledger = FileLedger(tmp_path / "ledger.jsonl")
     r = make_readiness_predicate(protos, cvm, ledger_config=cfg, ledger=ledger)(readiness_request(["l1"]))
-    assert not r and any("no cert bundle for this writer" in p for p in r.problems)
+    assert not r and any("no blessed provenance reference" in p for p in r.problems)
 
-    asps = sorted(str(p) for p in Path(cvm.asp_bin).iterdir())
-    typed = json.loads(json.dumps(protos["l1"].session))  # a SELFCERT package is signed: the session types sig
-    typed.setdefault("Session_Context", {}).setdefault("ASP_Types", {})["sig"] = {
-        "FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "ALL"}, "ATTRS": []}
-    lp = ledger_protocol(protos["l1"].model_copy(update={"session": typed}))
-    m = certify(CertClient(CannedClient(), asps), lp, ledger, cfg, measurement_request(lp), constructor="measure")
-    assert m, m.error
-    r = make_readiness_predicate(protos, cvm, ledger_config=cfg, ledger=ledger)(readiness_request(["l1"]))
-    assert not r and any("no blessing for this writer" in p for p in r.problems)
-    assert r.context["cert_bid"] == m.bid
-
-    bless(ledger, cfg, m.bid)
+    m = _measurement_bundle(protocol="l1", appraiser_id=cfg.appraiser_id)
+    ledger.commit_bundles([m])
+    ledger.commit_blessing(BlessingRecord(bundle_bid=m.bid, **record_env(cfg)))
     r = make_readiness_predicate(protos, cvm, ledger_config=cfg, ledger=ledger)(readiness_request(["l1"]))
     assert r, r.problems
-    assert r.context == {"cert_bid": m.bid, "blessing_key": f"blessing/{m.bid}",
-                         "latest_cert_blessed": "true", "cert_audit": "none"}
-    # without a ledger handle nothing about the stack is checked
+    assert r.context == {"reference_bid": m.bid, "blessing_key": f"blessing/{m.bid}", "reference_audit": "none"}
+    # without a ledger handle nothing about the reference is checked
     assert make_readiness_predicate(protos, cvm, ledger_config=cfg)(readiness_request(["l1"]))

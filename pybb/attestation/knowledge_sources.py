@@ -65,13 +65,13 @@ def attestation_request(protocol_id: str) -> dict:
     return {"protocol": protocol_id}
 
 
-def ledger_request(bid: str, certify: bool = False) -> dict:
+def ledger_request(bid: str, prov: bool = False) -> dict:
     """A measurement asking the attestation predicate to appraise the
-    ledger-held bundle `bid` again (an audit rung). `certify=True` asks the
-    CVM to certify the appraisal run whatever the policy (plan T.5)."""
+    ledger-held bundle `bid` again (an audit rung). `prov=True` wraps the
+    appraisal run's term in `prov` whatever the policy (plan U.1)."""
     req = {"ledger_bundle": bid}
-    if certify:
-        req["certify"] = True
+    if prov:
+        req["prov"] = True
     return req
 
 
@@ -98,6 +98,8 @@ class Appraised(BaseModel):
     components_ref: str = ""
     bid: str = ""  # the measurement bundle id (sha256 of its nonce)
     ledger_ref: str = ""  # `bundle/<appraisal bid>`: the appraisal bundle the verdict came from
+    prov: bool = False  # the measurement term was wrapped in `prov` (plan U)
+    reference: str = ""  # the ledger key its provenance slots were judged against
 
     def __bool__(self) -> bool:
         return self.passed
@@ -124,6 +126,8 @@ class Measured(BaseModel):
     evidence_ref: str = ""
     assurance: str = ""
     error: str = ""
+    prov: bool = False
+    reference: str = ""
 
     def __bool__(self) -> bool:
         return self.error == "" and self.bid != "" and self.ledger_ref != ""
@@ -158,7 +162,7 @@ def make_attestation_predicate(
     if ledger is not None and ledger_config is None:
         ledger_config = LedgerConfig()
     cache: Dict[str, Appraised] = {}
-    cert_state: dict = {}  # plan T.5: `episode` certifies once per predicate instance
+    prov_state: dict = {}  # plan U.1: `episode` wraps once per predicate instance
     if archive_dir is None:
         def _archive(response: Any, protocol_id: str, kind: str = "response") -> str:
             return ""
@@ -172,10 +176,10 @@ def make_attestation_predicate(
         if key not in cache:
             if measurement.get("ledger_bundle") or measurement.get("ledger_nonce"):
                 cache[key] = _audit_ledger(client, protocols, measurement, _archive,
-                                           ledger, ledger_config, cert_state)
+                                           ledger, ledger_config, prov_state)
             elif ledger is not None:
                 cache[key] = _attest_ledger(client, protocols, measurement, _archive,
-                                            ledger, ledger_config, cert_state)
+                                            ledger, ledger_config, prov_state)
             else:
                 cache[key] = _attest(client, protocols, measurement, _archive)
         return cache[key]
@@ -208,7 +212,7 @@ def make_measurement_predicate(
     if ledger is not None and ledger_config is None:
         ledger_config = LedgerConfig()
     cache: Dict[str, Measured] = {}
-    cert_state: dict = {}
+    prov_state: dict = {}
     if archive_dir is None:
         def _archive(response: Any, protocol_id: str, kind: str = "response") -> str:
             return ""
@@ -221,7 +225,7 @@ def make_measurement_predicate(
         key = json.dumps(measurement, sort_keys=True)
         if key not in cache:
             cache[key] = _measure_ledger(client, protocols, measurement, _archive, ledger, ledger_config,
-                                         cert_state)
+                                         prov_state)
         return cache[key]
 
     def forget(measurement: dict) -> None:
@@ -232,9 +236,9 @@ def make_measurement_predicate(
 
 
 def _demand(measurement: dict) -> bool:
-    """A run asking for certification regardless of policy (plan T.5):
-    `{"certify": true}` on a measurement or `ledger_request(bid, certify=True)`."""
-    return bool(measurement.get("certify"))
+    """A run asking for provenance regardless of policy (plan U.1):
+    `{"prov": true}` on a measurement or `ledger_request(bid, prov=True)`."""
+    return bool(measurement.get("prov"))
 
 
 def _measure_ledger(client: Any, protocols: Dict[str, Any], measurement: dict, archive: Any,
@@ -249,6 +253,7 @@ def _measure_ledger(client: Any, protocols: Dict[str, Any], measurement: dict, a
         return Measured(protocol=protocol_id, error="measurement-only recording needs a ledger")
     r = measure(client, protocol, ledger, config, archive=archive, state=state, demand=_demand(measurement))
     return Measured(protocol=protocol_id, bid=r.bid, ledger_ref=r.ledger_ref, evidence_ref=r.evidence_ref,
+                    prov=r.prov, reference=r.reference,
                     assurance=r.assurance, error=r.error)
 
 
@@ -280,9 +285,9 @@ def _attest(client: Any, protocols: Dict[str, Any], measurement: dict,
 def _attest_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,
                    archive: Any, ledger: Any, config: Any, state: Optional[dict] = None) -> Appraised:
     """The nonce'd two-run flow (ledger_runs.attest) as an Appraised. Under
-    the certification policy (or a measurement's own `"certify": true`) the
-    CVM certifies both runs and the live appraisal judges the measurement's
-    six certification slots (plan T)."""
+    the provenance policy (or a measurement's own `"prov": true`) the
+    measurement term is wrapped in `prov` and the live appraisal judges its
+    provenance slots against the reference (plan U)."""
     from .ledger_runs import attest
 
     protocol_id = measurement.get("protocol", "")
@@ -293,7 +298,8 @@ def _attest_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,
     r = attest(client, protocol, ledger, config, archive=archive, state=state, demand=_demand(measurement))
     return Appraised(protocol=protocol_id, passed=r.passed, components=r.components,
                    error=r.error, evidence_ref=r.evidence_ref, appraisal_ref=r.appraisal_ref,
-                   components_ref=r.components_ref, bid=r.bid, ledger_ref=r.ledger_ref)
+                   components_ref=r.components_ref, bid=r.bid, ledger_ref=r.ledger_ref, prov=r.prov,
+                   reference=r.reference)
 
 
 def _audit_ledger(client: Any, protocols: Dict[str, Any], measurement: dict,

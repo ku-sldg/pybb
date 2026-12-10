@@ -231,8 +231,8 @@ def stated_blobs(ledger: Ledger, store: str) -> List[StatedBlob]:
         parts = [("package", rec.blob)]
         if rec.verdict is not None and rec.verdict.components_blob is not None:
             parts.append(("components", rec.verdict.components_blob))
-        if rec.request is not None:  # the request as sent (plan T.2)
-            parts.extend(("request-file", b) for b in (rec.request.term, rec.request.session, rec.request.manifest))
+        if rec.request is not None:  # the request as sent (plan U.2)
+            parts.extend(("request-file", b) for b in rec.request.blobs())
         for part, blob in parts:
             remote = next((l.path for l in blob.locations if l.store == store), None)
             if remote is None or not blob.blob_sha256:
@@ -559,7 +559,7 @@ def _blob_hashes(rec: Any) -> List[Tuple[str, str]]:
             cb = rec.verdict.components_blob
             out.append((cb.blob_sha256, cb.encoding))
         if rec.request is not None:
-            for b in (rec.request.term, rec.request.session, rec.request.manifest):
+            for b in rec.request.blobs():
                 if b.blob_sha256:
                     out.append((b.blob_sha256, b.encoding))
         return out

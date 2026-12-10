@@ -1,6 +1,6 @@
 """
-Append-only ledger of Copland bundles — schema v2 (design: docs/ledger_plan.md,
-section K; v1 history in sections A–I).
+Append-only ledger of Copland bundles — schema v4 (design: docs/ledger_plan.md,
+section K; provenance in section U; v1 history in sections A–I).
 
 Every CVM run — a measurement, an appraisal, a provisioning run, a (future)
 challenge — produces one signed, nonce'd package, and the ledger records it
@@ -11,20 +11,24 @@ names as input (bound to it by a `hashevidence` value) and carries its own
 `verdict`, so one measurement can be judged any number of times by any
 policy. `judged_by/<input>/<appraisal>` pointers make those judgments one
 prefix scan; a `mirror` record per push to a store witnesses what has been
-mirrored; `restore` records a restore. A fourth bundle role, `cert`, is a
-CVM `SELFCERT` package (plan section T): the CVM's own digests of its
-executable, its stack and the inputs it parsed; a `blessing` record is the
-operator's approval of one. Every run the CVM certifies (`RUN_CERTIFIED`)
-carries the same six digests under its own signature, so a reader links a
-run to its stack and configuration by digest equality, never by a pointer.
-Five kinds, nothing written about a run after its batch.
+mirrored; `restore` records a restore; a `blessing` is the operator's
+approval of one measurement bundle as the reference other runs are judged
+against. Five kinds, nothing written about a run after its batch.
+
+Provenance (plan U; cvm/docs/prov_design.md): a run's term is wrapped in
+the Copland `prov` constructor, and the CVM records, inside the signed
+package, a digest of its own executable, its version, the four inputs it
+parsed (manifest, session, term, evidence) and of every ASP binary right
+before it runs it. pybb reads those `prov:*` events back (`ProvView`) and
+hands later appraisals their expectations from a blessed or earlier bundle;
+the CVM's `goldenbytes_appr` judges.
 
 Division of labour (plan B.9): pybb IDENTIFIES and DESCRIBES evidence — it
 hashes bytes to key and index them and reads evidence structure to label
 it — and the CVM JUDGES. The one check pybb owns outright is refusing a
 bundle id the ledger already holds.
 
-This module holds the v2 records, the package inspection helpers, the
+This module holds the v4 records, the package inspection helpers, the
 `Ledger` interface and `FileLedger` (a JSONL hash chain for tests and the
 no-server fallback). immudb lives in `ledger_immudb.py`.
 """
@@ -61,35 +65,41 @@ from .ledger_common import (  # noqa: F401  (re-exported)
 
 import json  # noqa: E402
 
-SCHEMA = "pybb-ledger/v3"
-Role = Literal["measurement", "appraisal", "provision", "cert"]
+SCHEMA = "pybb-ledger/v4"
+Role = Literal["measurement", "appraisal", "provision"]
+ACTION_RUN = "RUN"
 
-# ── the CVM's side-car ASPs (plan T.0; cvm/docs/self_certification_plan.md) ──
-# Served inline by the CVM; their typing is fixed by the release and a session
-# may only repeat it verbatim. Mirrored here so pybb can lay certified packages
-# out and send sessions the CVM accepts.
-SIDECAR_PREFIX = "cvm:"
-_SIDECAR_EXT_NONE = {"FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "NONE"}, "ATTRS": []}
-_SIDECAR_EXT_ALL = {"FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "ALL"}, "ATTRS": []}
-SIDECAR_ASP_TYPES: Dict[str, dict] = {
-    "cvm:hashfile": _SIDECAR_EXT_NONE, "cvm:hashbytes": _SIDECAR_EXT_ALL, "cvm:input": _SIDECAR_EXT_NONE,
-    "cvm:self": _SIDECAR_EXT_NONE, "cvm:version": _SIDECAR_EXT_NONE, "cvm:stack": _SIDECAR_EXT_NONE,
-}
-SIDECAR_APPR = "goldenbytes_appr"
-SIDECAR_ASP_COMPS: Dict[str, str] = {a: SIDECAR_APPR for a in SIDECAR_ASP_TYPES}
-# the certification branch's six slots, outermost first (= the CERT view's RawEv order)
-CERT_SLOTS = ("stack", "in:term", "in:session", "in:manifest", "self", "version")
-ACTION_RUN, ACTION_RUN_CERTIFIED, ACTION_SELFCERT = "RUN", "RUN_CERTIFIED", "SELFCERT"
+# ── the CVM's provenance events (plan U.0; copland-spec Built_In_Params.v) ──
+# Served by the CVM's dispatcher before the manifest is consulted; typed by a
+# built-in fragment a session may repeat verbatim but not retype. Repeated
+# here so packages lay out and the summarizer types them.
+PROV_PREFIX = "prov:"
+PROV_SELF, PROV_VERSION, PROV_INPUT, PROV_ASP = "prov:self", "prov:version", "prov:input", "prov:asp"
+PROV_INPUT_KEY, PROV_ASP_KEY = "input", "asp"
+PROV_INPUTS = ("manifest", "session", "term", "evidence")  # in execution order
+_PROV_EXT_NONE = {"FWD": {"FWD": "EXTEND", "_BODY": 1, "EvInSig": "NONE"}, "ATTRS": []}
+PROV_ASP_TYPES: Dict[str, dict] = {a: _PROV_EXT_NONE for a in (PROV_SELF, PROV_VERSION, PROV_INPUT, PROV_ASP)}
+PROV_APPR = "goldenbytes_appr"
+PROV_ASP_COMPS: Dict[str, str] = {a: PROV_APPR for a in PROV_ASP_TYPES}
+# the slot names pybb gives the events: the installation ...
+STACK_KEYS = ("self", "version")  # ... plus one `asp:<id>` per measured ASP id
+INPUT_KEYS = tuple(f"input:{w}" for w in PROV_INPUTS)  # ... and the configuration
 
 
-def cert_slot_name(asp_id: str, args: dict) -> str:
-    """The name pybb gives one side-car event's slot: `stack`, `in:<input>`,
-    `self`, `version`, `file:<path>` (a SELFCERT detail digest), `hashbytes`."""
-    if asp_id == "cvm:input":
-        return f"in:{(args or {}).get('input', '')}"
-    if asp_id == "cvm:hashfile":
-        return f"file:{(args or {}).get('filepath', '')}"
-    return asp_id[len(SIDECAR_PREFIX):]
+def prov_slot_name(asp_id: str, args: Optional[dict]) -> str:
+    """`self`, `version`, `input:<which>` or `asp:<id>`; "" for a non-prov event."""
+    args = args or {}
+    if asp_id == PROV_INPUT:
+        return f"input:{args.get(PROV_INPUT_KEY, '')}"
+    if asp_id == PROV_ASP:
+        return f"asp:{args.get(PROV_ASP_KEY, '')}"
+    if asp_id.startswith(PROV_PREFIX):
+        return asp_id[len(PROV_PREFIX):]
+    return ""
+
+
+def is_prov_asp(asp_id: str) -> bool:
+    return asp_id.startswith(PROV_PREFIX)
 
 
 def assurance_of(signed: bool, nonced: bool) -> AssuranceLevel:
@@ -211,16 +221,23 @@ class ProvisionInfo(BaseModel):
 
 
 class RequestFiles(BaseModel):
-    """The request exactly as sent to the CVM (plan T.2): its TERM,
-    ATTESTATION_SESSION and the manifest, each archived as a
-    content-addressed `json` blob. These are what the CVM's `cvm:input`
-    digested, so anyone reproduces the digests by `SELFCERT` over them and
-    can re-run the protocol. The evidence sent is not here: an appraisal's
-    input package is named by `inputs`."""
+    """The four inputs of the run as the CVM parsed them (plan U.1, prov
+    design §8a): the manifest, the session, the term and the initial
+    evidence, each archived as a content-addressed `json` blob holding the
+    CVM's canonical printing (`cvm --canonical`), so that sha256(blob) is
+    the run's `prov:input` slot for that input and anyone can re-run the
+    protocol or reprint the inputs."""
 
-    term: BlobRef
-    session: BlobRef
     manifest: BlobRef
+    session: BlobRef
+    term: BlobRef
+    evidence: BlobRef
+
+    def blobs(self) -> List[BlobRef]:
+        return [self.manifest, self.session, self.term, self.evidence]
+
+    def __getitem__(self, which: str) -> BlobRef:
+        return getattr(self, which)
 
 
 class GoldenProvenance(BaseModel):
@@ -229,18 +246,19 @@ class GoldenProvenance(BaseModel):
     package's evidence type (provisioned into the term: `protocol`) or by
     pybb's injection into the evidence type before the run (`bundle`: values
     read off a ledger bundle's record or package; `blessing`: a `blessing/`
-    record; `cert`: the six certification slots of a `cert` bundle, plan T).
+    record, the operator's chosen reference, plan U.3; `request`: digests
+    the verifier's CVM printed over the bundle's own archived request blobs).
     pybb's statement, like `inputs`, and checkable the same way: fetch the
     source, inject again, run again."""
 
-    source: Literal["protocol", "bundle", "blessing", "cert"]
+    source: Literal["protocol", "bundle", "blessing", "request"]
     ref: Optional[str] = None  # the ledger key the values were read from
     targets: List[str] = []  # target ids injected for (`*` patterns allowed)
     asp: Optional[str] = None  # a golden with no target id: the ASP whose event received it
 
     @model_validator(mode="after")
     def _ref_rule(self) -> "GoldenProvenance":
-        if self.source != "protocol" and not self.ref:
+        if self.source not in ("protocol", "request") and not self.ref:
             raise ValueError(f"golden_provenance source '{self.source}' needs a ref")
         return self
 
@@ -267,25 +285,16 @@ class BundleRecord(LedgerRecord):
     verdict: Optional[Verdict] = None
     golden_provenance: Optional[List[GoldenProvenance]] = None  # appraisal only (plan P.11)
     provision: Optional[ProvisionInfo] = None
-    # plan T: the request as sent (term, session, manifest blobs) on every bundle pybb writes
+    # plan U.1: the four canonical input blobs on every bundle pybb writes
     request: Optional[RequestFiles] = None
-    # cert bundles only: which session variant (plan M constructor) the digested request was
-    constructor: Optional[str] = None
 
     @model_validator(mode="after")
     def _role_invariants(self) -> "BundleRecord":
         if self.nonce is not None:
             if sha256_hex(base64.b64decode(self.nonce.b64)) != self.bid:
                 raise ValueError("bid is not sha256 of the nonce bytes")
-        elif self.role == "cert":
-            # a SELFCERT package draws no nonce: it is a pure function of the
-            # installation and the inputs, and is identified by its content
-            if self.bid != self.response_sha256:
-                raise ValueError("a cert bundle's bid is the sha256 of its canonical package")
         elif self.bid is not None:
             raise ValueError("a bundle without a nonce has no bid (legacy bundles key by blob hash)")
-        if self.constructor is not None and self.role != "cert":
-            raise ValueError(f"a {self.role} bundle names no constructor")
         if self.role == "appraisal":
             if not self.inputs or self.verdict is None:
                 raise ValueError("an appraisal bundle needs inputs and a verdict")
@@ -350,14 +359,15 @@ class RestoreRecord(LedgerRecord):
 
 
 class BlessingRecord(LedgerRecord):
-    """The operator's approval of a `cert` bundle (plan O.5, T.2): "this
-    stack and these inputs are what I trust". The expectations an audit
-    injects are read off the blessed package itself (slot copies, never
-    stored twice). One blessing per cert bundle; attributable through the
+    """The operator's approval of a measurement bundle whose term carried
+    `prov` (plan U.3): "the executor, the binaries and the configuration
+    this run recorded are what I trust". Later runs of the protocol are
+    judged against its `prov:*` values, read off the blessed package itself
+    (never stored twice). One blessing per bundle; attributable through the
     envelope."""
 
     kind: Literal["blessing"] = "blessing"
-    cert_bid: str
+    bundle_bid: str
     note: str = ""
 
 
@@ -393,7 +403,7 @@ def key_for(record: Any) -> str:
     if k == "restore":
         return f"restore/{record.created_at}"
     if k == "blessing":
-        return f"blessing/{record.cert_bid}"
+        return f"blessing/{record.bundle_bid}"
     raise LedgerError(f"no key rule for record kind '{k}'")
 
 
@@ -428,8 +438,8 @@ class SlotSpan(BaseModel):
 
 def _fwd_of(asp_types: dict, asp_id: str) -> Tuple[str, int]:
     t = asp_types.get(asp_id)
-    if t is None and asp_id.startswith(SIDECAR_PREFIX):
-        t = SIDECAR_ASP_TYPES.get(asp_id)  # the CVM's built-in typing (plan T.0)
+    if t is None and is_prov_asp(asp_id):
+        t = PROV_ASP_TYPES.get(asp_id)  # the CVM's built-in typing (plan U.0)
     if not isinstance(t, dict):
         raise EvidenceLayoutError(f"ASP '{asp_id}' is not in the session's ASP_Types")
     fwd = t.get("FWD", t)
@@ -652,29 +662,32 @@ def derive_bid(payload: list, session: dict) -> str:
 derive_nid = derive_bid  # transitional alias
 
 
-# ── certified packages: the CERT and PROTOCOL views (plan T.0 / T.7) ─────────
+# ── the provenance view of a package (plan U.4) ──────────────────────────────
 
 
-class CertView(BaseModel):
-    """What the CVM certified in a package, re-cut from the archived PAYLOAD
-    (the CVM returns the same views in its response; pybb never stores them).
-    `values` maps slot name (`cert_slot_name`) to the base64 slot; `cert` and
-    `protocol` are `[RawEv, EvidenceT]` for the certification branch and the
-    caller's term's evidence (empty for a SELFCERT package)."""
+class ProvView(BaseModel):
+    """The `prov:*` values a package carries, by slot name (`prov_slot_name`):
+    `self`, `version`, `input:<which>`, `asp:<id>`. Re-cut from the archived
+    PAYLOAD by slot layout; pybb never stores them. An ASP id measured more
+    than once keeps its first value; `conflicts` lists ids whose occurrences
+    differed (a binary that changed during the run)."""
 
     values: Dict[str, str]
-    cert: list
-    protocol: list
+    occurrences: Dict[str, int] = {}
+    conflicts: List[str] = []
 
     @property
-    def six(self) -> Dict[str, str]:
-        """The six slots every certified package has (plan T.0)."""
-        return {k: self.values.get(k, "") for k in CERT_SLOTS}
+    def stack(self) -> Dict[str, str]:
+        """The installation: `self`, `version` and every `asp:<id>`."""
+        return {k: v for k, v in self.values.items() if k in STACK_KEYS or k.startswith("asp:")}
 
     @property
-    def detail(self) -> Dict[str, str]:
-        """A SELFCERT package's per-file digests, `file:<path>` -> base64."""
-        return {k: v for k, v in self.values.items() if k.startswith("file:")}
+    def inputs(self) -> Dict[str, str]:
+        return {k: v for k, v in self.values.items() if k.startswith("input:")}
+
+    @property
+    def asps(self) -> Dict[str, str]:
+        return {k[4:]: v for k, v in self.values.items() if k.startswith("asp:")}
 
     @property
     def cvm_version(self) -> str:
@@ -684,55 +697,41 @@ class CertView(BaseModel):
             return ""
 
 
-def _is_cert_type(et: Any) -> bool:
-    """A chain of side-car events down to `mt_evt`: the CVM-built branch."""
-    n, seen = et, 0
-    while isinstance(n, dict) and n.get("EvidenceT_CONSTRUCTOR") == "asp_evt":
-        if not str(n["EvidenceT_BODY"][1].get("ASP_ID", "")).startswith(SIDECAR_PREFIX):
-            return False
-        n, seen = n["EvidenceT_BODY"][2], seen + 1
-    return seen > 0 and isinstance(n, dict) and n.get("EvidenceT_CONSTRUCTOR") == "mt_evt"
+def has_prov_events(et: Any) -> bool:
+    """Whether an evidence type carries any `prov:*` event (structural; no layout)."""
+    if not isinstance(et, dict):
+        return False
+    c, b = et.get("EvidenceT_CONSTRUCTOR"), et.get("EvidenceT_BODY")
+    if c == "asp_evt":
+        return is_prov_asp(str(b[1].get("ASP_ID", ""))) or has_prov_events(b[2])
+    if c == "split_evt":
+        return has_prov_events(b[0]) or has_prov_events(b[1])
+    if c in ("left_evt", "right_evt"):
+        return has_prov_events(b if isinstance(b, dict) else b[0])
+    return False
 
 
-def _cert_values(et: Any, raw: List[str]) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    n, i = et, 0
-    while isinstance(n, dict) and n.get("EvidenceT_CONSTRUCTOR") == "asp_evt":
-        _plc, params, n = n["EvidenceT_BODY"]
-        if i < len(raw):
-            out[cert_slot_name(params.get("ASP_ID", ""), params.get("ASP_ARGS") or {})] = raw[i]
-        i += 1
-    return out
-
-
-def split_certified(payload: list, session: dict) -> Optional[CertView]:
-    """The CERT and PROTOCOL views of a package, or None when the package was
-    not certified. A `RUN_CERTIFIED` package is `asp_evt sig (split_evt
-    BRANCH T)`; a `SELFCERT` package is `asp_evt sig BRANCH` (detail beneath
-    the six slots). Slot counts come from `slot_layout`, the same reading the
-    CVM's `et_size` makes, so no slot is counted by hand."""
+def prov_values(payload: list, session: dict) -> Optional[ProvView]:
+    """The provenance view of a package laid out under `session`, or None when
+    it carries no `prov:*` event of its own (events beneath a retained input
+    package belong to that package and are skipped)."""
     if not isinstance(payload, list) or len(payload) < 2:
         return None
     raw = payload[0].get("RawEv", [])
-    et = payload[1]
-    if not (isinstance(et, dict) and et.get("EvidenceT_CONSTRUCTOR") == "asp_evt"):
-        return None
-    _plc, params, sub = et["EvidenceT_BODY"]
-    if params.get("ASP_ID") not in SIG_ASPS or not raw:
-        return None
-    if isinstance(sub, dict) and sub.get("EvidenceT_CONSTRUCTOR") == "split_evt":
-        left, right = sub["EvidenceT_BODY"]
-        if not _is_cert_type(left):
-            return None
-        n = sum(sp.count for sp in slot_layout(left, session))
-        cert_raw, prot_raw = raw[1:1 + n], raw[1 + n:]
-        return CertView(values=_cert_values(left, cert_raw), cert=[{"RawEv": cert_raw}, left],
-                        protocol=[{"RawEv": prot_raw}, right])
-    if _is_cert_type(sub):
-        cert_raw = raw[1:]
-        return CertView(values=_cert_values(sub, cert_raw), cert=[{"RawEv": cert_raw}, sub],
-                        protocol=[{"RawEv": []}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}])
-    return None
+    values: Dict[str, str] = {}
+    occ: Dict[str, int] = {}
+    conflicts: List[str] = []
+    for sp in slot_layout(payload[1], session):
+        if sp.input or sp.companion or not is_prov_asp(sp.asp) or sp.start >= len(raw):
+            continue
+        name = prov_slot_name(sp.asp, sp.args)
+        occ[name] = occ.get(name, 0) + 1
+        if name in values:
+            if values[name] != raw[sp.start] and name not in conflicts:
+                conflicts.append(name)
+        else:
+            values[name] = raw[sp.start]
+    return ProvView(values=values, occurrences=occ, conflicts=conflicts) if values else None
 
 
 def local_package(rec: "BundleRecord") -> Optional[list]:
@@ -755,23 +754,40 @@ def local_package(rec: "BundleRecord") -> Optional[list]:
     return None
 
 
-def cert_view_of_record(rec: "BundleRecord") -> Optional[CertView]:
-    """The certification view of a bundle whose bytes are local, else None.
-    The branch is typed by the CVM's built-ins, so no session is needed."""
+def local_request_blob(rec: "BundleRecord", which: str) -> Optional[Any]:
+    """One of a bundle's archived request inputs (`manifest`, `session`,
+    `term`, `evidence`) parsed from its `local` blob, or None."""
+    if rec.request is None:
+        return None
+    ref = rec.request[which]
+    loc = next((l for l in ref.locations if l.store == "local"), None)
+    if loc is None:
+        return None
+    for cand in (Path(loc.path), Path.cwd() / loc.path):
+        if cand.is_file():
+            try:
+                data = cand.read_bytes()
+                if sha256_hex(data) != ref.blob_sha256:
+                    return None
+                return json.loads(data)
+            except (OSError, ValueError):
+                return None
+    return None
+
+
+def prov_view_of_record(rec: "BundleRecord") -> Optional[ProvView]:
+    """The provenance view of a bundle whose package and session blob are
+    local, else None. The package lays out under the session the run was
+    sent (its archived `request.session`), which is also what types the
+    protocol's own events."""
     payload = local_package(rec)
-    if payload is None:
+    session = local_request_blob(rec, "session")
+    if payload is None or not isinstance(session, dict):
         return None
     try:
-        return split_certified(payload, {})
+        return prov_values(payload, session)
     except EvidenceLayoutError:
         return None
-
-
-def protocol_view(payload: list, session: dict) -> list:
-    """A package as the caller's term produced it: the PROTOCOL view of a
-    certified package, the package itself otherwise."""
-    v = split_certified(payload, session)
-    return v.protocol if v is not None else payload
 
 
 # ── configuration ────────────────────────────────────────────────────────────
@@ -784,7 +800,7 @@ def _read_secret(path: str) -> str:
         return ""
 
 
-CERTIFY_POLICIES = ("always", "episode", "manual")  # plus `interval:<seconds>`
+PROV_POLICIES = ("always", "episode", "manual")  # plus `interval:<seconds>`
 
 
 class LedgerConfig(BaseModel):
@@ -810,13 +826,13 @@ class LedgerConfig(BaseModel):
     fail_open: bool = False
     min_assurance: AssuranceLevel = "signed+nonce"
     assurance_exceptions: Dict[str, str] = {}  # protocol_id -> reason
-    # plan T.5: which runs the CVM certifies (`RUN_CERTIFIED`): `always`
-    # (default), `episode` (the first run of each predicate instance),
-    # `manual` (only runs that demand it), `interval:<seconds>` (when this
-    # writer's last certified run is older). Certification is read off the
-    # package, never stored; uncertified runs still archive their request.
-    certify: str = "always"
-    blob_dir: str = "blobs"  # under state_dir: content-addressed request files
+    # plan U.1: which runs' terms are wrapped in `prov`: `always` (default),
+    # `episode` (the first run of each predicate instance), `manual` (only
+    # runs that demand it), `interval:<seconds>` (when this writer's last
+    # wrapped run is older). Read off the package, never stored; unwrapped
+    # runs still archive their request.
+    prov: str = "always"
+    blob_dir: str = "blobs"  # under state_dir: content-addressed canonical request files
     appraiser_id: Optional[str] = None  # None: load or create under state_dir
     # bundle shapes (plan M): `split` (two runs; appraisal now or later) or
     # `combined` (one run; same two artifacts); per protocol, else the default
@@ -955,17 +971,17 @@ class Ledger(ABC):
         return self._write_batch([restore])
 
     def commit_blessing(self, blessing: BlessingRecord) -> Receipt:
-        """One blessing per cert bundle (plan O.5 / T.2); the bundle must be a
-        `cert` bundle already in the ledger."""
-        rec = self.get_record(f"bundle/{blessing.cert_bid}")
-        if not isinstance(rec, BundleRecord) or rec.role != "cert":
-            raise LedgerError(f"{blessing.cert_bid} is not a cert bundle in the ledger")
+        """One blessing per bundle (plan U.3); the bundle must be a
+        measurement bundle already in the ledger."""
+        rec = self.get_record(f"bundle/{blessing.bundle_bid}")
+        if not isinstance(rec, BundleRecord) or rec.role != "measurement":
+            raise LedgerError(f"{blessing.bundle_bid} is not a measurement bundle in the ledger")
         if self.exists(key_for(blessing)):
-            raise LedgerError(f"cert bundle {blessing.cert_bid} is already blessed")
+            raise LedgerError(f"bundle {blessing.bundle_bid} is already blessed")
         return self._write_batch([blessing])
 
-    def blessing_of(self, cert_bid: str) -> Optional[BlessingRecord]:
-        rec = self.get_record(f"blessing/{cert_bid}")
+    def blessing_of(self, bundle_bid: str) -> Optional[BlessingRecord]:
+        rec = self.get_record(f"blessing/{bundle_bid}")
         return rec if isinstance(rec, BlessingRecord) else None
 
     # -- reads ----------------------------------------------------------------
