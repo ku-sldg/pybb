@@ -3213,7 +3213,9 @@ are the four `prov:input` slots.
   judged. `APPR` dispatches nothing and the duals it runs are not measured
   (prov design §6), so the appraisal's own binaries are vouched for by this
   block only through the executor slots. Verified on the real CVM: 27 slots
-  `[sig, meas(nonce), nonce, six stack slots, hashevidence, APPR…]`, and
+  `[sig, six stack slots (self, version, manifest, session, term, evidence),
+  meas(nonce), nonce, hashevidence, APPR…]` (the stack is a branch beside
+  the measured term since 2026-12-10; it was sequenced before it), and
   `cvm --canonical` over the appraisal request prints the digest the
   package's `input:evidence` slot holds.
 - **Provisioning**: plain, as T.10.8.

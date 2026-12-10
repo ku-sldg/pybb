@@ -1,1 +1,366 @@
-{"TYPE": "RESPONSE", "ACTION": "RUN", "SUCCESS": true, "PAYLOAD": [{"RawEv": ["JnssCTcW5v+xJgkCjknLOkw+J8hFXlxomKVuxWX9LFY5BBnroA5o70DBH7RFjH7mKFhGMxUY0ruv085tnLFzHJ0LGQn4/VDojy+p3HWU/TcQNQxlNGpNR8qsB1MXoANORoX35MhNIUfTujvtAM30Ys7qN+eR37e8tBBM2BT8IOPt2zeTaI4B3mf5Rz+ll3owlBQ8hFS8C9gYR4HLE2l0yAdEiRMZqM9hkcFRr56ZxuV0eka3ONUmQTROAM2eVo7dDmUPrvsmGaIarOFg6myoFvDkkOvXKbmCp5Na7OlxGelF+6jiaBQuwrVILud7u5D4l/k050EW0GPIkQ4cet8Kew==", "rURgpfzcZvTk3FwzbUV8/g1S+d8R6R+mqq24zKzlKEg=", "voCd9FFLOscyx2GouVlpNRRIy6Y38SsujoOScmOuI9w=", "lyYcl78JZtlbVhrTCpCgILDkuFms6T5RZXsEWvBtyVE=", "m8QFeuhcOcLbcmfqy+GRLpIJ0ngGMUt7zdNYpl2ku1w=", "jqJL9P/rDat4TMcyqnOGdqUByKCNiqKufyWMZH7/hJw=", "4uFGfEfLyN+rfiQVom9fCOmbxibJKt2W23ykgD6BCfU=", "MC42LjA=", "jKCcfGMkvjGKV8wGdt1DAVaxm0iB6UrlGiIKzl6aiig=", "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=", "KJb+kA5IH/qWZWT0a5PXq52SVlGhl69qEbLIEpeoIBc=", "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=", "vGHdyb7kH1uLR7Wzh8QP0J/QFGVl29g8OzdCc0o7X1I=", "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=", "6L+ZFPX22rlpY/MxqGyC6cYtgCE28FLsiDXhIU599DI=", "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=", "Bg9vkJ0cVj7fBmCTXTTaSh524cRR0FmvVwp+yG2cVNE="]}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "sig", "ASP_ARGS": {}}, {"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:asp", "ASP_ARGS": {"asp": "generate_nonce"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "generate_nonce", "ASP_ARGS": {"asp_targid": "nonce_targ", "bytes": 32}}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:input", "ASP_ARGS": {"input": "evidence"}}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:input", "ASP_ARGS": {"input": "term"}}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:input", "ASP_ARGS": {"input": "session"}}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:input", "ASP_ARGS": {"input": "manifest"}}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:version", "ASP_ARGS": {}}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:self", "ASP_ARGS": {}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}]}]}]}]}]}]}]}, {"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:asp", "ASP_ARGS": {"asp": "hashfile"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "hashfile", "ASP_ARGS": {"filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/aadl/packages/TempControlSystem.aadl", "env_var": "", "golden_b64": "KJb+kA5IH/qWZWT0a5PXq52SVlGhl69qEbLIEpeoIBc=", "golden_ts": "2026-07-31 10:31:05", "asp_targid": "tempcontrolsystem_targ"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}]}, {"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:asp", "ASP_ARGS": {"asp": "hashfile"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "hashfile", "ASP_ARGS": {"filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/aadl/packages/TempSensor.aadl", "env_var": "", "golden_b64": "vGHdyb7kH1uLR7Wzh8QP0J/QFGVl29g8OzdCc0o7X1I=", "golden_ts": "2026-07-31 10:31:05", "asp_targid": "tempsensor_targ"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}]}]}, {"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:asp", "ASP_ARGS": {"asp": "hashfile"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "hashfile", "ASP_ARGS": {"filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/slang/src/main/bridge/tc/TempControlSystem/TempControl_i_tcproc_tempControl_GumboX.scala", "env_var": "", "golden_b64": "6L+ZFPX22rlpY/MxqGyC6cYtgCE28FLsiDXhIU599DI=", "golden_ts": "2026-07-31 10:31:05", "asp_targid": "tempcontrol_i_tcproc_tempcontrol_gumbox_targ"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}]}]}, {"EvidenceT_CONSTRUCTOR": "split_evt", "EvidenceT_BODY": [{"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "prov:asp", "ASP_ARGS": {"asp": "hashfile"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}, {"EvidenceT_CONSTRUCTOR": "asp_evt", "EvidenceT_BODY": ["P0", {"ASP_ID": "hashfile", "ASP_ARGS": {"filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/slang/src/main/bridge/tc/TempSensor/TempSensor_i_tcproc_tempSensor_GumboX.scala", "env_var": "", "golden_b64": "Bg9vkJ0cVj7fBmCTXTTaSh524cRR0FmvVwp+yG2cVNE=", "golden_ts": "2026-07-31 10:31:05", "asp_targid": "tempsensor_i_tcproc_tempsensor_gumbox_targ"}}, {"EvidenceT_CONSTRUCTOR": "mt_evt"}]}]}]}]}]}]}
+{
+ "TYPE": "RESPONSE",
+ "ACTION": "RUN",
+ "SUCCESS": true,
+ "PAYLOAD": [
+  {
+   "RawEv": [
+    "SDLnCvTlpPT6rWPzC9ouWpK2rkjWlEAEMi8hzZEnCzeRct+A1O2zFEmUmkAwAC6t/wCNr6tOoUEE9NixLf6ssbBTo4cv+2lQdv8IpnvjqT5M0hQNMKdp9KkCi7TmnIaxztQREPwqB4jyPf6oOtj6Kv9TJRdAOCERMsIBEAgjmJSL+9lUfKB+BHefaYef+vANVnQogIolF9d9xvp2/O6RTEFCA8iutlXcMxyEm4N+4MlsFNpXS7waXz9qdaeaA4YHj8VlteObo1YxyldV9n7Wdw+ywnnvaTJeB7l8qNJDOjflOUt2I8MfyL9xhMzOnYf6dVxlT2E28KNitr/FV5Hd0Q==",
+    "dGpETiBeIiA1qn+ZUHm+AQDJCF55Z61Q/e88swjOwBc=",
+    "MC42LjA=",
+    "4uFGfEfLyN+rfiQVom9fCOmbxibJKt2W23ykgD6BCfU=",
+    "jqJL9P/rDat4TMcyqnOGdqUByKCNiqKufyWMZH7/hJw=",
+    "m8QFeuhcOcLbcmfqy+GRLpIJ0ngGMUt7zdNYpl2ku1w=",
+    "lyYcl78JZtlbVhrTCpCgILDkuFms6T5RZXsEWvBtyVE=",
+    "rURgpfzcZvTk3FwzbUV8/g1S+d8R6R+mqq24zKzlKEg=",
+    "HbZLVquexVtuTHociAoC9ML2f/MkIfrCLO0yvCpT194=",
+    "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=",
+    "KJb+kA5IH/qWZWT0a5PXq52SVlGhl69qEbLIEpeoIBc=",
+    "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=",
+    "vGHdyb7kH1uLR7Wzh8QP0J/QFGVl29g8OzdCc0o7X1I=",
+    "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=",
+    "6L+ZFPX22rlpY/MxqGyC6cYtgCE28FLsiDXhIU599DI=",
+    "OYn+hyltkVf5XkqoyP2vsWXpXoMoGy/8/5OxEpEimEg=",
+    "Bg9vkJ0cVj7fBmCTXTTaSh524cRR0FmvVwp+yG2cVNE="
+   ]
+  },
+  {
+   "EvidenceT_CONSTRUCTOR": "asp_evt",
+   "EvidenceT_BODY": [
+    "P0",
+    {
+     "ASP_ID": "sig",
+     "ASP_ARGS": {}
+    },
+    {
+     "EvidenceT_CONSTRUCTOR": "split_evt",
+     "EvidenceT_BODY": [
+      {
+       "EvidenceT_CONSTRUCTOR": "split_evt",
+       "EvidenceT_BODY": [
+        {
+         "EvidenceT_CONSTRUCTOR": "asp_evt",
+         "EvidenceT_BODY": [
+          "P0",
+          {
+           "ASP_ID": "prov:self",
+           "ASP_ARGS": {}
+          },
+          {
+           "EvidenceT_CONSTRUCTOR": "mt_evt"
+          }
+         ]
+        },
+        {
+         "EvidenceT_CONSTRUCTOR": "split_evt",
+         "EvidenceT_BODY": [
+          {
+           "EvidenceT_CONSTRUCTOR": "asp_evt",
+           "EvidenceT_BODY": [
+            "P0",
+            {
+             "ASP_ID": "prov:version",
+             "ASP_ARGS": {}
+            },
+            {
+             "EvidenceT_CONSTRUCTOR": "mt_evt"
+            }
+           ]
+          },
+          {
+           "EvidenceT_CONSTRUCTOR": "split_evt",
+           "EvidenceT_BODY": [
+            {
+             "EvidenceT_CONSTRUCTOR": "asp_evt",
+             "EvidenceT_BODY": [
+              "P0",
+              {
+               "ASP_ID": "prov:input",
+               "ASP_ARGS": {
+                "input": "manifest"
+               }
+              },
+              {
+               "EvidenceT_CONSTRUCTOR": "mt_evt"
+              }
+             ]
+            },
+            {
+             "EvidenceT_CONSTRUCTOR": "split_evt",
+             "EvidenceT_BODY": [
+              {
+               "EvidenceT_CONSTRUCTOR": "asp_evt",
+               "EvidenceT_BODY": [
+                "P0",
+                {
+                 "ASP_ID": "prov:input",
+                 "ASP_ARGS": {
+                  "input": "session"
+                 }
+                },
+                {
+                 "EvidenceT_CONSTRUCTOR": "mt_evt"
+                }
+               ]
+              },
+              {
+               "EvidenceT_CONSTRUCTOR": "split_evt",
+               "EvidenceT_BODY": [
+                {
+                 "EvidenceT_CONSTRUCTOR": "asp_evt",
+                 "EvidenceT_BODY": [
+                  "P0",
+                  {
+                   "ASP_ID": "prov:input",
+                   "ASP_ARGS": {
+                    "input": "term"
+                   }
+                  },
+                  {
+                   "EvidenceT_CONSTRUCTOR": "mt_evt"
+                  }
+                 ]
+                },
+                {
+                 "EvidenceT_CONSTRUCTOR": "asp_evt",
+                 "EvidenceT_BODY": [
+                  "P0",
+                  {
+                   "ASP_ID": "prov:input",
+                   "ASP_ARGS": {
+                    "input": "evidence"
+                   }
+                  },
+                  {
+                   "EvidenceT_CONSTRUCTOR": "mt_evt"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "EvidenceT_CONSTRUCTOR": "split_evt",
+       "EvidenceT_BODY": [
+        {
+         "EvidenceT_CONSTRUCTOR": "split_evt",
+         "EvidenceT_BODY": [
+          {
+           "EvidenceT_CONSTRUCTOR": "asp_evt",
+           "EvidenceT_BODY": [
+            "P0",
+            {
+             "ASP_ID": "prov:asp",
+             "ASP_ARGS": {
+              "asp": "generate_nonce"
+             }
+            },
+            {
+             "EvidenceT_CONSTRUCTOR": "mt_evt"
+            }
+           ]
+          },
+          {
+           "EvidenceT_CONSTRUCTOR": "asp_evt",
+           "EvidenceT_BODY": [
+            "P0",
+            {
+             "ASP_ID": "generate_nonce",
+             "ASP_ARGS": {
+              "asp_targid": "nonce_targ",
+              "bytes": 32
+             }
+            },
+            {
+             "EvidenceT_CONSTRUCTOR": "mt_evt"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "EvidenceT_CONSTRUCTOR": "split_evt",
+         "EvidenceT_BODY": [
+          {
+           "EvidenceT_CONSTRUCTOR": "split_evt",
+           "EvidenceT_BODY": [
+            {
+             "EvidenceT_CONSTRUCTOR": "split_evt",
+             "EvidenceT_BODY": [
+              {
+               "EvidenceT_CONSTRUCTOR": "split_evt",
+               "EvidenceT_BODY": [
+                {
+                 "EvidenceT_CONSTRUCTOR": "asp_evt",
+                 "EvidenceT_BODY": [
+                  "P0",
+                  {
+                   "ASP_ID": "prov:asp",
+                   "ASP_ARGS": {
+                    "asp": "hashfile"
+                   }
+                  },
+                  {
+                   "EvidenceT_CONSTRUCTOR": "mt_evt"
+                  }
+                 ]
+                },
+                {
+                 "EvidenceT_CONSTRUCTOR": "asp_evt",
+                 "EvidenceT_BODY": [
+                  "P0",
+                  {
+                   "ASP_ID": "hashfile",
+                   "ASP_ARGS": {
+                    "filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/aadl/packages/TempControlSystem.aadl",
+                    "env_var": "",
+                    "golden_b64": "KJb+kA5IH/qWZWT0a5PXq52SVlGhl69qEbLIEpeoIBc=",
+                    "golden_ts": "2026-07-31 10:31:05",
+                    "asp_targid": "tempcontrolsystem_targ"
+                   }
+                  },
+                  {
+                   "EvidenceT_CONSTRUCTOR": "mt_evt"
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "EvidenceT_CONSTRUCTOR": "split_evt",
+               "EvidenceT_BODY": [
+                {
+                 "EvidenceT_CONSTRUCTOR": "asp_evt",
+                 "EvidenceT_BODY": [
+                  "P0",
+                  {
+                   "ASP_ID": "prov:asp",
+                   "ASP_ARGS": {
+                    "asp": "hashfile"
+                   }
+                  },
+                  {
+                   "EvidenceT_CONSTRUCTOR": "mt_evt"
+                  }
+                 ]
+                },
+                {
+                 "EvidenceT_CONSTRUCTOR": "asp_evt",
+                 "EvidenceT_BODY": [
+                  "P0",
+                  {
+                   "ASP_ID": "hashfile",
+                   "ASP_ARGS": {
+                    "filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/aadl/packages/TempSensor.aadl",
+                    "env_var": "",
+                    "golden_b64": "vGHdyb7kH1uLR7Wzh8QP0J/QFGVl29g8OzdCc0o7X1I=",
+                    "golden_ts": "2026-07-31 10:31:05",
+                    "asp_targid": "tempsensor_targ"
+                   }
+                  },
+                  {
+                   "EvidenceT_CONSTRUCTOR": "mt_evt"
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "EvidenceT_CONSTRUCTOR": "split_evt",
+             "EvidenceT_BODY": [
+              {
+               "EvidenceT_CONSTRUCTOR": "asp_evt",
+               "EvidenceT_BODY": [
+                "P0",
+                {
+                 "ASP_ID": "prov:asp",
+                 "ASP_ARGS": {
+                  "asp": "hashfile"
+                 }
+                },
+                {
+                 "EvidenceT_CONSTRUCTOR": "mt_evt"
+                }
+               ]
+              },
+              {
+               "EvidenceT_CONSTRUCTOR": "asp_evt",
+               "EvidenceT_BODY": [
+                "P0",
+                {
+                 "ASP_ID": "hashfile",
+                 "ASP_ARGS": {
+                  "filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/slang/src/main/bridge/tc/TempControlSystem/TempControl_i_tcproc_tempControl_GumboX.scala",
+                  "env_var": "",
+                  "golden_b64": "6L+ZFPX22rlpY/MxqGyC6cYtgCE28FLsiDXhIU599DI=",
+                  "golden_ts": "2026-07-31 10:31:05",
+                  "asp_targid": "tempcontrol_i_tcproc_tempcontrol_gumbox_targ"
+                 }
+                },
+                {
+                 "EvidenceT_CONSTRUCTOR": "mt_evt"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "EvidenceT_CONSTRUCTOR": "split_evt",
+           "EvidenceT_BODY": [
+            {
+             "EvidenceT_CONSTRUCTOR": "asp_evt",
+             "EvidenceT_BODY": [
+              "P0",
+              {
+               "ASP_ID": "prov:asp",
+               "ASP_ARGS": {
+                "asp": "hashfile"
+               }
+              },
+              {
+               "EvidenceT_CONSTRUCTOR": "mt_evt"
+              }
+             ]
+            },
+            {
+             "EvidenceT_CONSTRUCTOR": "asp_evt",
+             "EvidenceT_BODY": [
+              "P0",
+              {
+               "ASP_ID": "hashfile",
+               "ASP_ARGS": {
+                "filepath": "/Users/adampetz/Claude_workspace/temp-control-jvm/slang/src/main/bridge/tc/TempSensor/TempSensor_i_tcproc_tempSensor_GumboX.scala",
+                "env_var": "",
+                "golden_b64": "Bg9vkJ0cVj7fBmCTXTTaSh524cRR0FmvVwp+yG2cVNE=",
+                "golden_ts": "2026-07-31 10:31:05",
+                "asp_targid": "tempsensor_i_tcproc_tempsensor_gumbox_targ"
+               }
+              },
+              {
+               "EvidenceT_CONSTRUCTOR": "mt_evt"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
